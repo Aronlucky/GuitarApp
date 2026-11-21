@@ -147,6 +147,8 @@ pre.tab{font-family:var(--mono);font-size:13.5px;line-height:1.4;background:var(
 .strum .s.on{background:var(--accent)}
 .strum .s.on .g,.strum .s.on .l{color:var(--accent-ink)!important;border-color:var(--accent-ink)}
 .legend{font-size:13px;color:var(--muted);margin-top:4px}
+.ver-switch{display:flex;gap:6px;margin-top:12px;align-items:center;flex-wrap:wrap}
+.ver-switch .pill-btn.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
 .tone-card{margin-bottom:12px}.tone-card h3{margin:0 0 8px;font-size:16px}
 .tone-card p{margin:0 0 6px;font-size:14.5px;white-space:pre-wrap}
 .knob{display:grid;grid-template-columns:minmax(78px,auto) 1fr 34px;gap:4px 10px;align-items:center;margin:7px 0}
@@ -1069,6 +1071,11 @@ const WI_RIFF = '[Dsus2 V] [Dsus2 V]';
 const WI_STRUM = '[Dsus2 V] [Fsus2 VIII:2] [Asus2 XII:2]';
 const WI_V = '[Dsus2 V] [Fsus2 VIII]';
 const WI_CH = '[Dsus2 V] [Dsus2 V] [Fsus2 VIII] [C]\n[Dsus2 V] [Dsus2 V] [Bb] [C]';
+// Witness, упрощённая версия: открытые аккорды, та же структура
+const WE_RIFF = '[Dsus2] [Dsus2]';
+const WE_STRUM = '[Dsus2] [Fmaj7:2] [Asus2:2]';
+const WE_V = '[Dsus2] [Fmaj7]';
+const WE_CH = '[Dsus2] [Dsus2] [Fmaj7] [C]';
 
 const DEFAULT_SONGS = [
   {
@@ -1679,7 +1686,7 @@ E |---------3-------|-1---------------|
 • Длина частей указана по студийной записи (5:21) — при игре под запись сверьте синхронизацию.`
   },
   {
-    id: 'witness', ver: 1, drumStyle: 3, title: 'Witness', artist: 'Makthaverskan', color: '#7c2d12',
+    id: 'witness', ver: 2, drumStyle: 3, title: 'Witness', artist: 'Makthaverskan', color: '#7c2d12',
     bpm: 104, bpb: 4, capo: 0, key: 'Dm (ре эолийский)',
     strums: [
       { name: 'Рифф — одна нота шестнадцатыми на 3-й струне (мелодия — во вкладке «Табы»)', pattern: '3333333333333333|3333333333334---' },
@@ -1701,6 +1708,73 @@ E |---------3-------|-1---------------|
       '{section: Кода}', '{strum: 2}', '{comment: рифф и бой звучат вместе — одной гитарой играйте бой}', rep(WI_STRUM, 4),
       '{strum: 5}', '[Dsus2 V]'
     ].join('\n'),
+    easy: {
+      key: 'Dm',
+      strums: [
+        { name: 'Рифф — восьмые на открытой 4-й струне (лады 0-2-3-5, мелодия — в «Табах»)', pattern: '44444444|44444444' },
+        { name: 'Бой — четыре удара вниз на такт', pattern: 'DDDD' },
+        { name: 'Куплет — перебор сверху вниз восьмыми (1-я → 4-я струна)', pattern: '12341234' },
+        { name: 'Бридж — восьмые, ладонь слегка глушит струны', pattern: 'xxxxxxxx' },
+        { name: 'Финальный удар', pattern: 'D-------' }
+      ],
+      chart: [
+        '{section: Вступление 1 — рифф}', '{strum: 1}', '{comment: рифф играется на 4-й струне — без аккорда, только открытая струна и лады 2, 3, 5}', rep(WE_RIFF, 2),
+        '{section: Вступление 2}', '{strum: 2}', '{comment: открытые струны звенят всё время — это и есть «дух» оригинала}', rep(WE_STRUM, 2),
+        '{section: Припев}', rep(WE_CH, 2),
+        '{section: Куплет 1}', '{strum: 3}', rep(WE_V, 8),
+        '{section: Вступление 2}', '{strum: 2}', rep(WE_STRUM, 2),
+        '{section: Припев}', rep(WE_CH, 2),
+        '{section: Куплет 2}', '{strum: 3}', rep(WE_V, 8),
+        '{section: Бридж}', '{strum: 4}', rep('[D5] [D5] [D5] [D5]', 3),
+        '{section: Кода}', '{strum: 2}', rep(WE_STRUM, 4),
+        '{strum: 5}', '[Dsus2]'
+      ].join('\n'),
+      tabs:
+`УПРОЩЁННАЯ ВЕРСИЯ — без баррэ, всё в первой позиции. Структура и длина такие же, как в оригинале, поэтому играть можно прямо под запись.
+Что сохранено от оригинала: тональность ре минор, «сус-аккорды» с открытыми струнами (тот самый звенящий звук), мелодия риффа и арпеджио сверху вниз в куплете.
+Что упрощено: аккорды-баррэ на 5-м, 8-м и 12-м ладу заменены открытыми, шестнадцатые — восьмыми и четвертями, Bb в припеве заменён на Fmaj7.
+
+Аппликатуры (цифра — лад, 0 — открытая струна, x — не играть):
+      Dsus2  Fmaj7  Asus2   C     D5
+e |---0------0------0-----0-----x---|
+B |---3------1------0-----1-----3---|
+G |---2------2------2-----0-----2---|
+D |---0------3------2-----2-----0---|
+A |---x------x------0-----3-----x---|
+E |---x------x------x-----x-----x---|
+
+Вступление 1 — рифф на 4-й струне восьмыми. Это мелодия оригинала, только на октаву ниже и вдвое медленнее:
+     такт 1                      такт 2
+e |-----------------|-----------------|
+B |-----------------|-----------------|
+G |-----------------|-----------------|
+D |-0-0-2-2-3-3-5-5-|-3-3-2-2-3---2---|
+A |-----------------|-----------------|
+E |-----------------|-----------------|
+Лады 2, 3, 5 — указательный, средний и мизинец (или безымянный). Открытая струна — «домашняя» нота ре.
+
+Вступление 2 и кода — по 4 удара вниз на такт, 2 такта на круг:
+  Dsus2 (весь такт) → Fmaj7 (2 удара) → Asus2 (2 удара)
+
+Куплет — перебор восьмыми сверху вниз (1-я, 2-я, 3-я, 4-я струна и снова):
+     Dsus2             Fmaj7
+e |-0-------0-------|-0-------0-------|
+B |---3-------3-----|---1-------1-----|
+G |-----2-------2---|-----2-------2---|
+D |-------0-------0-|-------3-------3-|
+
+Припев — по 4 удара вниз на такт:
+  Dsus2 | Dsus2 | Fmaj7 | C   (два раза)
+
+Бридж — D5 (два пальца), восьмые, ребро ладони лежит на струнах у бриджа.
+
+Советы:
+• Dsus2 → Fmaj7: средний палец остаётся на 2-м ладу 3-й струны — это «якорь», переставляются только остальные пальцы.
+• Asus2 ставится двумя пальцами на 2-й лад 4-й и 3-й струн — проще не бывает.
+• Начните на 70–80 BPM (ползунок темпа в режиме игры), затем поднимайте до 104.
+• Звук — как во вкладке «Звук»: хорус и длинный реверб сразу делают упрощённую версию похожей на запись.
+• Когда эта версия пойдёт легко, переключитесь на «Оригинал» — там те же части, только формы с баррэ.`
+    },
     tone:
 `# Откуда эти настройки
 Официальных настроек группа не публиковала — это реконструкция. Основа: гитара и педали Хуго Рандульва по фото с концерта 2023 года (Squier Jaguar, бустер TC Spark, хорус Boss CH-1, реверб Boss RV-6) и характер самой записи: яркий звенящий сингл, много хоруса и «пещерное» эхо в духе Siouxsie and the Banshees (альбом Juju). Сингл записан в 2015 году, точный студийный сетап неизвестен. Подстраивайте на слух под запись.
@@ -1856,6 +1930,7 @@ store.set('ga.defaults.v1', seenDefaults);
 DEFAULT_SONGS.forEach(d => {
   const i = songs.findIndex(s => s.id === d.id);
   if (i >= 0 && songs[i].drumStyle == null && d.drumStyle != null) songs[i].drumStyle = d.drumStyle;
+  if (i >= 0 && d.easy && !songs[i].easy) songs[i].easy = clone(d.easy); // упрощённая версия — и для отредактированных песен
   if (i >= 0 && (songs[i].ver || 1) < d.ver) {
     const touched = songs[i].edited || parseChart(songs[i].chart, songs[i].bpb).lines.some(l => l.lyric);
     if (!touched) songs[i] = Object.assign(clone(d), { offset: songs[i].offset });
@@ -1864,6 +1939,10 @@ DEFAULT_SONGS.forEach(d => {
 });
 saveSongs();
 let curSong = null;
+// у песни может быть упрощённая версия (поле easy): переключатель на экране песни, выбор запоминается
+let easyIds = store.get('ga.easy.v1', []);
+const isEasy = s => !!(s && s.easy && easyIds.includes(s.id));
+const viewSong = s => isEasy(s) ? Object.assign({}, s, s.easy, { id: s.id }) : s;
 const songLen = s => parseChart(s.chart, s.bpb).total * 60 / s.bpm;
 
 function renderSongList() {
@@ -1896,7 +1975,7 @@ function openSong(id, push = true) {
 }
 let chartFs = store.get('ga.fs', 17);
 function renderSong() {
-  const s = curSong, p = parseChart(s.chart, s.bpb);
+  const s = viewSong(curSong), p = parseChart(s.chart, s.bpb);
   $('#songHead').innerHTML = `
     <div class="song-head"><div><h2>${esc(s.title)}</h2><div class="muted">${esc(s.artist || '')}</div></div></div>
     <div class="chips">
@@ -1905,7 +1984,10 @@ function renderSong() {
       <span class="chip">${s.capo ? `Каподастр <b>${s.capo}</b> лад` : 'Без каподастра'}</span>
       ${s.key ? `<span class="chip">Тональность ${esc(s.key)}</span>` : ''}
       <span class="chip">${fmtTime(p.total * 60 / s.bpm)}</span>
-    </div>`;
+    </div>${curSong.easy ? `
+    <div class="ver-switch" id="verSwitch"><span class="legend" style="margin:0">Версия:</span>
+      <button class="pill-btn${isEasy(curSong) ? '' : ' on'}" data-ver="orig">Оригинал</button>
+      <button class="pill-btn${isEasy(curSong) ? ' on' : ''}" data-ver="easy">Упрощённая (без баррэ)</button></div>` : ''}`;
   const hasLyrics = p.lines.some(l => l.lyric);
   $('#pane-chart').innerHTML = `
     ${hasLyrics ? '' : `<div class="hint"><b>Текст песни.</b> Слова защищены авторским правом, поэтому в приложение не встроены.
@@ -1976,6 +2058,13 @@ $('#pane-chart').addEventListener('click', e => {
   store.set('ga.fs', chartFs);
   $('#songChart').style.setProperty('--fs', chartFs + 'px');
 });
+$('#songHead').addEventListener('click', e => {
+  const b = e.target.closest('[data-ver]'); if (!b || !curSong) return;
+  easyIds = easyIds.filter(id => id !== curSong.id);
+  if (b.dataset.ver === 'easy') easyIds.push(curSong.id);
+  store.set('ga.easy.v1', easyIds); renderSong();
+  toast(b.dataset.ver === 'easy' ? 'Упрощённая версия: открытые аккорды, без баррэ' : 'Оригинальная версия');
+});
 $('#songTabs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   $$('#songTabs button').forEach(x => x.classList.toggle('on', x === b));
@@ -1986,7 +2075,7 @@ $('#songTabs').addEventListener('click', e => {
 let listenRaf = 0;
 $('#pane-strum').addEventListener('click', e => {
   const b = e.target.closest('[data-listen]'); if (!b) return;
-  const idx = Number(b.dataset.listen), s = curSong, st = s.strums[idx], p = parseChart(s.chart, s.bpb);
+  const idx = Number(b.dataset.listen), s = viewSong(curSong), st = s.strums[idx], p = parseChart(s.chart, s.bpb);
   const bpb = s.bpb, nb = patBars(st.pattern).length;
   // берём аккорды той части песни, где играется этот бой (или начало песни)
   const first = p.events.find(x => x.shape && x.strum === idx) || p.events.find(x => x.shape);
@@ -2600,9 +2689,9 @@ const bpmEff = () => P.song.bpm * (P.audio ? 1 : P.rate);
 const offset = () => Number(P.song.offset) || 0;
 
 function openPlay() {
-  const s = curSong; if (!s) return;
+  const s = viewSong(curSong); if (!s) return;
   mStop();
-  P.song = s; P.parsed = parseChart(s.chart, s.bpb);
+  P.song = s; P.base = curSong; P.parsed = parseChart(s.chart, s.bpb);
   P.pausedPos = 0; P.curEv = -2; P.curLine = -2; P.playing = false; P.strumSel = -1;
   $('#pTitle').innerHTML = `${esc(s.title)} <span>· ${esc(s.artist || '')}${s.capo ? ` · капо ${s.capo}` : ''}</span>`;
   $('#pChart').innerHTML = chartHTML(P.parsed, s.bpb, s.strums);
@@ -2904,6 +2993,7 @@ $('#pFile').onchange = e => {
 };
 function setOffset(v) {
   P.song.offset = Math.round(v * 100) / 100;
+  if (P.base) P.base.offset = P.song.offset; // синхронизация общая для обеих версий
   $('#pOffset').value = P.song.offset.toFixed(2);
   saveSongs();
   P.lastTick = Math.floor(pPos() * 4);
