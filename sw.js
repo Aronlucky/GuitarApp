@@ -1,6 +1,6 @@
 // Офлайн-кэш приложения: сначала сеть для index.html (чтобы приходили обновления), иначе кэш.
-const CACHE = 'guitar-app-v9';
-const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
+const CACHE = 'guitar-app-v11';
+const ASSETS = ['./', './index.html', './studio.js?v=11', './studio.css?v=11', './course.js?v=11', './course.css?v=11', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
