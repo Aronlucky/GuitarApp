@@ -310,8 +310,8 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   .stage{flex:1;overflow-y:auto}
 }
 </style>
-<link rel="stylesheet" href="studio.css?v=11">
-<link rel="stylesheet" href="course.css?v=11">
+<link rel="stylesheet" href="studio.css?v=12">
+<link rel="stylesheet" href="course.css?v=12">
 </head>
 <body>
 
@@ -611,6 +611,8 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 
 <div class="toast" id="toast" hidden></div>
 
+<script src="samples/manifest.js?v=12"></script>
+<script src="sample-bank.js?v=12"></script>
 <script>
 'use strict';
 /* ================= Утилиты ================= */
@@ -687,8 +689,12 @@ function ksBuffer(midi) {
 const voices = new Array(6).fill(null);
 function pluck(str, midi, time, vol, short = false) {
   const c = ctx(), src = c.createBufferSource(), g = c.createGain();
-  src.buffer = ksBuffer(midi);
-  g.gain.setValueAtTime(vol, time);
+  const art = vol >= 0.65 ? 'normal' : 'strum';
+  const bank = window.GuitarSamples;
+  const sampled = bank?.sample('acoustic', str, midi, art);
+  if (sampled) { src.buffer = sampled.buffer; src.playbackRate.value = sampled.rate; }
+  else { src.buffer = ksBuffer(midi); bank?.prepare(c, [{tone:'acoustic',s:str,m:midi,art}]); }
+  g.gain.setValueAtTime(sampled ? vol * 0.68 : vol, time);
   if (short) g.gain.setTargetAtTime(0, time + 0.02, 0.02);
   const prev = voices[str];
   if (prev && prev.end > time) { try { prev.g.gain.setTargetAtTime(0, time, 0.012); } catch (e) {} }
@@ -859,11 +865,12 @@ function playSlot(ch, frets, time, capo) {
   }
 }
 function prewarm(song) {
-  const notes = new Set();
+  const notes = new Set(), requests = [];
   parseChart(song.chart, song.bpb).events.forEach(e => {
-    if (e.shape) e.shape.f.forEach((f, s) => { if (f >= 0) notes.add(OPEN[s] + (song.capo || 0) + f); });
+    if (e.shape) e.shape.f.forEach((f, s) => { if (f >= 0) { const m=OPEN[s]+(song.capo||0)+f; notes.add(m); requests.push({tone:'acoustic',s,m,art:'normal'}); } });
   });
   notes.forEach(n => ksBuffer(n));
+  window.GuitarSamples?.prepare(ctx(),requests);
 }
 
 /* ================= Аккорды ================= */
@@ -2319,9 +2326,17 @@ let curChord = null;
 function openChord(id, push = true) {
   const c = libById(id); if (!c) return;
   curChord = c;
+  if (actx) window.GuitarSamples?.prepare(actx,c.f.flatMap((f,s)=>f<0?[]:[{tone:'acoustic',s,m:OPEN[s]+f,art:'normal'}]));
   renderChord();
   show('chord');
   if (push) history.pushState({ v: 'chord', id }, '');
+}
+let chordAuditionToken=0;
+async function auditionChords(shapes,arp=false,gap=1.5){
+  const c=ctx(),token=++chordAuditionToken;
+  await window.GuitarSamples?.prepare(c,shapes.flatMap(f=>f.flatMap((v,s)=>v<0?[]:[{tone:'acoustic',s,m:OPEN[s]+v,art:'normal'}])));
+  if(token!==chordAuditionToken||view!=='chord')return;
+  const t=c.currentTime+.05;shapes.forEach((f,i)=>playChordStrum(f,t+i*gap,arp));
 }
 function playChordStrum(f, t, arp = false) {
   const used = [0, 1, 2, 3, 4, 5].filter(i => f[i] >= 0);
@@ -2369,8 +2384,8 @@ function renderChord() {
     }).join('')}</div>` : ''}
     ${inSongs.length ? `<h3 class="lib-cat">Встречается в песнях</h3><div class="row">${inSongs.map(s => `<button class="pill-btn" data-song="${esc(s.id)}">${esc(s.title)} — ${esc(s.artist || '')}</button>`).join('')}</div>` : ''}
   `;
-  $('#cdStrum').onclick = () => playChordStrum(c.f, ctx().currentTime + 0.05);
-  $('#cdArp').onclick = () => playChordStrum(c.f, ctx().currentTime + 0.05, true);
+  $('#cdStrum').onclick = () => auditionChords([c.f]);
+  $('#cdArp').onclick = () => auditionChords([c.f],true);
   $('#cdLearn').onclick = () => {
     if (learned.has(c.id)) learned.delete(c.id); else { learned.add(c.id); toast(`${c.name} — в списке выученных ✓`); }
     saveLearned(); renderChord(); renderChordLib();
@@ -2379,8 +2394,8 @@ function renderChord() {
 $('#chordView').addEventListener('click', e => {
   const p = e.target.closest('[data-trplay]'), o = e.target.closest('[data-omc]'), s = e.target.closest('[data-song]');
   if (p) {
-    const to = libById(p.dataset.trplay), t0 = ctx().currentTime + 0.05, gap = 60 / 80 * 2;
-    [curChord, to, curChord, to].forEach((ch, i) => playChordStrum(ch.f, t0 + i * gap));
+    const to = libById(p.dataset.trplay), gap = 60 / 80 * 2;
+    auditionChords([curChord.f,to.f,curChord.f,to.f],false,gap);
   }
   if (o) openOmc(curChord, libById(o.dataset.omc));
   if (s) openSong(s.dataset.song);
@@ -3044,7 +3059,7 @@ mSetBpm(M.bpm); mDots();
 renderSongList();
 history.replaceState({ v: 'songs' }, '');
 </script>
-<script src="studio.js?v=11"></script>
-<script src="course.js?v=11"></script>
+<script src="studio.js?v=12"></script>
+<script src="course.js?v=12"></script>
 </body>
 </html>

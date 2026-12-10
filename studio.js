@@ -120,7 +120,8 @@
     const e=$s('#st-status');if(e)e.textContent=storageOK?'● Сохранено на устройстве':'Не удалось сохранить · экспортируйте JSON';
   }
   function mutate(fn){
-    if(transport.running)stop(false);
+    if(transport.running||transport.loading)stop(false);
+    else stopPreview();
     undo.push(copy(current)); if(undo.length>40)undo.shift(); redo=[];
     fn(); selected=bound(selected,0,current.bars.length-1);picked=bound(picked,0,current.beats*8-1);
     ensureResolution();persist();render();
@@ -225,7 +226,7 @@
             <div class="st-tools">${btn('rest','Пауза (N.C.)')}${btn('removechord','Убрать смену')}</div>
             <p class="st-help">Выберите позицию в строке «Аккорд», затем нажмите карточку аккорда. Он будет звучать до следующей смены или конца такта.</p>
           </div>
-          <div class="st-panel"><h3>4 · Звук и микшер</h3><label class="st-field" style="margin-top:10px">Гитара<select id="st-tone">${Object.entries(SOUNDS).map(([k,v])=>option(k,v.name,current.tone)).join('')}</select></label><div class="st-mixer">${[['guitar','Гитара'],['drums','Ударные'],['bass','Авто-бас']].map(([k,n])=>`<div class="st-mix-row"><label><input type="checkbox" data-enabled="${k}" ${current.enabled[k]?'checked':''}>${n}</label><input type="range" min="0" max="100" value="${current.vol[k]}" data-volume="${k}" aria-label="Громкость: ${n}"><span>${current.vol[k]}%</span></div>`).join('')}</div><p class="st-help">Авто-бас играет основной тон аккорда на каждой четверти. Звуки синтезируются, а не воспроизводятся из записей.</p></div>
+          <div class="st-panel"><h3>4 · Звук и микшер</h3><label class="st-field" style="margin-top:10px">Гитара<select id="st-tone">${Object.entries(SOUNDS).map(([k,v])=>option(k,v.name,current.tone)).join('')}</select></label><p class="st-small" id="st-sample-status" role="status"></p><div class="st-mixer">${[['guitar','Гитара'],['drums','Ударные'],['bass','Авто-бас']].map(([k,n])=>`<div class="st-mix-row"><label><input type="checkbox" data-enabled="${k}" ${current.enabled[k]?'checked':''}>${n}</label><input type="range" min="0" max="100" value="${current.vol[k]}" data-volume="${k}" aria-label="Громкость: ${n}"><span>${current.vol[k]}%</span></div>`).join('')}</div><p class="st-help">Авто-бас играет основной тон аккорда на каждой четверти. Гитара звучит на основе записей реальных струн. Если запись недоступна, включается синтезатор.</p></div>
         </div>
         <div class="st-panel"><div class="st-head"><div><h3>3 · Партии такта ${selected+1}</h3><div class="st-small">Бой, перебор и ударные на одной сетке</div></div><label class="st-field">Сетка<select id="st-resolution">${[4,8,16,32].map(n=>option(n,'1/'+n,resolution)).join('')}</select></label></div>
           <div class="st-small">Инструмент рисования гитары</div><div class="st-tools">${TOOLS.map(([v,n,t])=>`<button class="st-btn st-tool ${tool===v?'selected':''}" data-tool="${v}" title="${esc(t)}" aria-label="${esc(t)}" aria-pressed="${tool===v}">${n}</button>`).join('')}</div>
@@ -246,8 +247,32 @@
     $s('[data-act=add]').disabled=current.bars.length>=MAX;
     updateTransport();
   }
+  function guitarNotes(c,action){
+    const shape=frets(c);if(!shape||action==='-')return [];
+    const f=shape.f,used=f.flatMap((v,i)=>v<0?[]:[i]);
+    if(/[DUdux]/.test(action)){
+      const order=/[Uu]/.test(action)?[...used].reverse():used;
+      const art=/[du]/.test(action)?'accent':'strum';
+      return order.map(s=>({s,m:OPEN_MIDI[s]+f[s],art}));
+    }
+    const s=action==='B'?used[0]:6-Number(action);
+    return f[s]>=0?[{s,m:OPEN_MIDI[s]+f[s],art:'normal'}]:[];
+  }
+  async function prepareGuitar(ac,p,previewChord){
+    const bank=window.GuitarSamples;if(!bank||!p.enabled.guitar)return null;
+    let requests=[];
+    if(previewChord)requests=guitarNotes(previewChord,'D');
+    else for(const b of p.bars)for(let i=0;i<b.guitar.length;i++)if(b.guitar[i]!=='-')requests.push(...guitarNotes(atChord(b,i),b.guitar[i]));
+    return bank.prepare(ac,requests.map(q=>({...q,tone:p.tone})));
+  }
+  function reportGuitar(samples){
+    if(!samples?.requested)return;
+    const n=samples.size,total=samples.requested;
+    const e=$s('#st-sample-status');
+    if(e)e.textContent=n===total?`Реальные записи: ${n}/${total} загружены`:n>0?`Записи: ${n}/${total} · остальные ноты — синтез`:'Записи недоступны · включён запасной синтез';
+  }
   // Isolated guitar/drum/bass engine, shared by real-time and offline rendering.
-  function engine(context,project,destination=context.destination){
+  function engine(context,project,destination=context.destination,samples=null){
     const ac=context,master=ac.createGain(),compressor=ac.createDynamicsCompressor();master.gain.value=.75;compressor.threshold.value=-15;compressor.ratio.value=5;master.connect(compressor);compressor.connect(destination);
     const buses={};for(const k in project.vol){const g=ac.createGain();g.gain.value=project.enabled[k]?project.vol[k]/100:0;g.connect(master);buses[k]=g;}
     const tone=SOUNDS[project.tone],filter=ac.createBiquadFilter();filter.type='lowpass';filter.frequency.value=tone.cut;filter.Q.value=.65;
@@ -264,17 +289,32 @@
       for(let i=0;i<len;i++){const a=ring[j],next=(j+1)%n;ring[j]=(a+ring[next])*.5*damp;out[i]=a;j=next;}
       cache.set(m,b);return b;
     }
-    function note(s,m,t,v,short=false){
-      const src=ac.createBufferSource(),g=ac.createGain(),dur=short?.07:tone.decay;
-      const old=voice[s];if(old){old.g.gain.cancelScheduledValues(t);old.g.gain.setTargetAtTime(0,t,.012);}
-      src.buffer=pluckBuffer(m);const hz=440*2**((m-69)/12);src.playbackRate.value=hz*(Math.max(2,Math.round(ac.sampleRate/hz-.5))+.5)/ac.sampleRate;g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(v,t+.003);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+    function note(s,m,t,v,short=false,art='normal'){
+      const src=ac.createBufferSource(),g=ac.createGain();
+      const recorded=window.GuitarSamples?.sample(project.tone,s,m,art,samples);
+      let dur=short?.07:project.tone==='muted'?.15:tone.decay;
+      const old=voice[s];if(old){old.g.gain.cancelScheduledValues(t);old.g.gain.setTargetAtTime(0,t,.018);}
+      if(recorded){
+        src.buffer=recorded.buffer;src.playbackRate.value=recorded.rate;
+        // Natural decay from the recording; fade out only at the end or on a muted attack.
+        if(!short&&project.tone!=='muted')dur=Math.min(3.8,src.buffer.duration/recorded.rate);
+        const amp=v*1.22*(.94+Math.random()*.12);
+        g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(amp,t+.0015);
+        const fade=Math.min(.075,dur*.65);
+        g.gain.setValueAtTime(amp,t+Math.max(.002,dur-fade));g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+      }else{
+        src.buffer=pluckBuffer(m);const hz=440*2**((m-69)/12);
+        src.playbackRate.value=hz*(Math.max(2,Math.round(ac.sampleRate/hz-.5))+.5)/ac.sampleRate;
+        g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(v,t+.003);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+      }
       src.connect(g);g.connect(input);track(src,t,t+dur+.02);voice[s]={g};
       if(tone.chorus){const second=ac.createBufferSource(),wet=ac.createGain();second.buffer=src.buffer;second.playbackRate.value=src.playbackRate.value;second.detune.value=8;wet.gain.value=.23;second.connect(wet);wet.connect(g);track(second,t+.012,t+dur+.02);}
     }
     function guitar(c,action,t){
-      const shape=frets(c);if(!shape||action==='-')return;const f=shape.f,used=f.flatMap((v,i)=>v<0?[]:[i]);
-      if(/[DUdux]/.test(action)){let order=used;if(/[Uu]/.test(action))order=[...used].reverse();const vol=action==='d'||action==='u'?.25:action==='x'?.09:.16;order.forEach((s,i)=>note(s,OPEN_MIDI[s]+f[s],t+i*.008,vol,action==='x'));}
-      else{const s=action==='B'?used[0]:6-Number(action);if(f[s]>=0)note(s,OPEN_MIDI[s]+f[s],t,.34);}
+      const notes=guitarNotes(c,action);if(!notes.length)return;
+      const strummed=/[DUdux]/.test(action),gap=Math.min(.013,60/project.bpm/8*.78/Math.max(1,notes.length-1));
+      const vol=strummed?(action==='d'||action==='u'?.25:action==='x'?.09:.17):.34;
+      notes.forEach(({s,m,art},i)=>note(s,m,t+(strummed?i*gap:0),vol*(strummed?1-i*.045:1),action==='x',art));
     }
     let noise=null;function drum(k,t,velocity){
       const v=velocity===2?1:.65;
@@ -295,33 +335,39 @@
     function stopEngine(){const now=ac.currentTime;master.gain.cancelScheduledValues(now);master.gain.setTargetAtTime(0,now,.009);for(const s of sources){try{s.stop(now+.04)}catch{}}setTimeout(()=>{master.disconnect();compressor.disconnect();},90);}
     return {tick,guitar,drum,stop:stopEngine};
   }
-  let audio=null,previewEngine=null,previewTimer=0;
-  const transport={running:false,cursor:0,next:0,start:0,startTick:0,timer:0,raf:0,engine:null};
+  let audio=null,previewEngine=null,previewTimer=0,previewToken=0,playToken=0;
+  const transport={running:false,loading:false,cursor:0,next:0,start:0,startTick:0,timer:0,raf:0,engine:null};
   const durationTick=()=>60/current.bpm/8;
   function audioContext(){const C=window.AudioContext||window.webkitAudioContext;if(!C)throw Error('Этот браузер не поддерживает Web Audio.');if(!audio)audio=new C();if(audio.state==='suspended')audio.resume();return audio;}
-  function stopPreview(){clearTimeout(previewTimer);if(previewEngine){previewEngine.stop();previewEngine=null;}}
-  function preview(c){if(transport.running||!c)return;try{stopPreview();const ac=audioContext(),p=copy(current);p.enabled.guitar=true;p.vol.guitar=Math.max(55,p.vol.guitar);previewEngine=engine(ac,p);previewEngine.guitar(c,'D',ac.currentTime+.045);previewTimer=setTimeout(stopPreview,1800);}catch(e){toast(e.message);}}
+  function stopPreview(){previewToken++;clearTimeout(previewTimer);if(previewEngine){previewEngine.stop();previewEngine=null;}}
+  async function preview(c){if(transport.running||transport.loading||!c)return;let token;
+    try{stopPreview();token=previewToken;const ac=audioContext(),p=copy(current);p.enabled.guitar=true;p.vol.guitar=Math.max(55,p.vol.guitar);
+      const samples=await prepareGuitar(ac,p,c);if(token!==previewToken)return;
+      reportGuitar(samples);previewEngine=engine(ac,p,ac.destination,samples);previewEngine.guitar(c,'D',ac.currentTime+.045);previewTimer=setTimeout(stopPreview,2600);
+    }catch(e){if(token===previewToken)toast(e.message);}
+  }
   function updateTransport(){
     if(!$s('#st-time'))return;const t=transport,len=current.bars.length*current.beats*8,unit=durationTick();
     if(t.running&&audio){const elapsed=Math.max(0,(audio.currentTime-t.start)/unit);t.cursor=looping?(t.startTick+elapsed)%len:Math.min(len,t.startTick+elapsed);}
     const v=bound(t.cursor/len,0,1),barIndex=Math.min(current.bars.length-1,Math.floor(t.cursor/(current.beats*8))),tick=Math.floor(t.cursor%(current.beats*8)/step())*step();
     $s('#st-time').textContent=fmtTime(t.cursor*unit)+' / '+fmtTime(len*unit);$s('#st-progress').style.width=(v*100)+'%';$s('.st-progress').setAttribute('aria-valuenow',Math.round(v*100));
-    $s('#st-play').textContent=t.running?'Ⅱ Пауза':'▶ Играть';
+    $s('#st-play').textContent=t.loading?'… Загрузка звука':t.running?'Ⅱ Пауза':'▶ Играть';
     all('[data-bar]').forEach(e=>e.classList.toggle('playing',t.running&&Number(e.dataset.bar)===barIndex));
     all('[data-cell]').forEach(e=>e.classList.toggle('playing',t.running&&barIndex===selected&&Number(e.dataset.tick)===tick));
   }
   function stop(reset=true){
-    if(transport.running)updateTransport();transport.running=false;clearInterval(transport.timer);cancelAnimationFrame(transport.raf);
+    playToken++;if(transport.running)updateTransport();transport.running=false;transport.loading=false;clearInterval(transport.timer);cancelAnimationFrame(transport.raf);
     if(transport.engine){transport.engine.stop();transport.engine=null;}stopPreview();if(reset)transport.cursor=0;updateTransport();
   }
-  function play(from){
-    stop(false);const len=current.bars.length*current.beats*8;
-    try{const ac=audioContext();const t=transport;t.cursor=bound(Math.floor(from??t.cursor),0,len);if(t.cursor===len)t.cursor=0;
-      t.startTick=t.cursor;t.start=ac.currentTime+.07;t.next=0;t.engine=engine(ac,copy(current));t.running=true;
+  async function play(from){
+    stop(false);const len=current.bars.length*current.beats*8,token=playToken;
+    try{const ac=audioContext();const t=transport,p=copy(current);t.cursor=bound(Math.floor(from??t.cursor),0,len);if(t.cursor===len)t.cursor=0;
+      t.loading=true;updateTransport();const samples=await prepareGuitar(ac,p);if(token!==playToken)return;
+      reportGuitar(samples);t.loading=false;t.startTick=t.cursor;t.start=ac.currentTime+.07;t.next=0;t.engine=engine(ac,p,ac.destination,samples);t.running=true;
       const unit=durationTick(),schedule=()=>{if(!t.running)return;t.next=Math.max(t.next,Math.floor((ac.currentTime-t.start)/unit));while(t.start+t.next*unit<ac.currentTime+.13){const j=t.startTick+t.next;if(!looping&&j>=len)break;const time=t.start+t.next*unit;if(time>=ac.currentTime-.015)t.engine.tick(j%len,Math.max(ac.currentTime,time));t.next++;}};
       const frame=()=>{if(!t.running)return;updateTransport();if(!looping&&audio.currentTime>=t.start+(len-t.startTick)*unit+.10){stop(false);t.cursor=len;updateTransport();return;}t.raf=requestAnimationFrame(frame);};
       schedule();t.timer=setInterval(schedule,25);frame();
-    }catch(e){stop();toast(e.message);}
+    }catch(e){if(token===playToken){stop();toast(e.message);}}
   }
   let exporting=false;
   async function exportWav(){
@@ -329,7 +375,7 @@
     if(seconds>180){toast('Экспорт WAV ограничен 3 минутами. JSON сохраняется без этого ограничения.');return;}
     const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;if(!Offline){toast('Экспорт WAV не поддерживается браузером');return;}
     exporting=true;stop(false);toast('Подготавливаем WAV…');
-    try{const sr=44100,ac=new Offline(1,Math.ceil((seconds+2.8)*sr),sr),e=engine(ac,p),unit=60/p.bpm/8;
+    try{const sr=44100,ac=new Offline(1,Math.ceil((seconds+4)*sr),sr),recordings=await prepareGuitar(ac,p),e=engine(ac,p,ac.destination,recordings),unit=60/p.bpm/8;
       for(let i=0;i<p.bars.length*p.beats*8;i++)e.tick(i,i*unit);
       const b=await ac.startRendering(),samples=b.getChannelData(0),data=new ArrayBuffer(44+samples.length*2),v=new DataView(data);
       const str=(off,s)=>[...s].forEach((x,i)=>v.setUint8(off+i,x.charCodeAt(0)));str(0,'RIFF');v.setUint32(4,data.byteLength-8,true);str(8,'WAVE');str(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);str(36,'data');v.setUint32(40,samples.length*2,true);
@@ -348,10 +394,10 @@
       else{mutate(()=>bar().drums[b.dataset.drum][t]=(bar().drums[b.dataset.drum][t]+1)%3);}return;}
     const a=b.dataset.act;
     if(a==='course'){history.replaceState({v:'course'},'');show('course');}
-    else if(a==='play'){transport.running?stop(false):play();}
+    else if(a==='play'){transport.running||transport.loading?stop(false):play();}
     else if(a==='stop')stop(true);
     else if(a==='from')play(selected*current.beats*8+picked);
-    else if(a==='loop'){if(transport.running)stop(false);looping=!looping;render();}
+    else if(a==='loop'){if(transport.running||transport.loading)stop(false);looping=!looping;render();}
     else if(a==='save'){persist();toast(storageOK?'Композиция сохранена':'Сохранение не удалось — экспортируйте JSON');}
     else if(a==='new'){const p=newProject();projects.push(p);switchProject(p);}
     else if(a==='import')$s('#st-import').click();
@@ -396,18 +442,20 @@
   let courseAudio=null;
   function stopCourseAudio(){
     if(!courseAudio)return;
-    const t=courseAudio;courseAudio=null;clearInterval(t.timer);cancelAnimationFrame(t.raf);t.engine.stop();
+    const t=courseAudio;courseAudio=null;clearInterval(t.timer);cancelAnimationFrame(t.raf);t.engine?.stop();
   }
   async function playCourseAudio(project,onProgress,onEnd,onError){
-    stopCourseAudio();stopPreview();if(transport.running)stop(true);
+    stopCourseAudio();stopPreview();if(transport.running||transport.loading)stop(true);
     let ac,p,t;
-    try{p=sanitize(project);if(p.bars.length>16)throw Error('Учебный пример ограничен 16 тактами');ac=audioContext();t={engine:engine(ac,p),timer:0,raf:0,next:0,start:0};}
+    try{p=sanitize(project);if(p.bars.length>16)throw Error('Учебный пример ограничен 16 тактами');ac=audioContext();t={engine:null,timer:0,raf:0,next:0,start:0};}
     catch(e){onError?.(e);return;}
     // Construct the session before awaiting resume so changing a lesson cancels it.
     courseAudio=t;
     try{
       if(ac.state!=='running')await ac.resume();
       if(courseAudio!==t)return;
+      const samples=await prepareGuitar(ac,p);if(courseAudio!==t)return;
+      t.engine=engine(ac,p,ac.destination,samples);
       const count=p.bars.length*p.beats*8,unit=60/p.bpm/8;t.start=ac.currentTime+.07;
       const schedule=()=>{if(courseAudio!==t)return;try{
         t.next=Math.max(t.next,Math.floor((ac.currentTime-t.start)/unit));

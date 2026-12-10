@@ -1,0 +1,11 @@
+# Real guitar recordings (CC0)
+
+All audio files in this folder are single-note recordings released under CC0 1.0. No songs or riffs are bundled.
+
+- **steel/**: Meta Steel Guitar v1.0.0, recorded individually by string. Source: https://github.com/facebookincubator/Meta-open-sound/tree/meta-steel-guitar-v1.0.0/systems/instruments/meta-steel-guitar
+- **nylon/**: Meta Nylon Guitar v1.0.0, recorded individually by string, fingerstyle and firm picked layers. Source: https://github.com/facebookincubator/Meta-open-sound/tree/meta-nylon-guitar-v1.0.0/systems/instruments/meta-nylon-guitar
+- **electric/**: FreePats FSBS Electric Guitar Clean #1, small bridge-pickup WAV collection v2026-08-07 (recorded Fender guitar). Source: https://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html
+
+The original CC0 license texts are included in LICENSE-Meta.txt and LICENSE-FreePats.txt.
+
+For each acoustic string, the app retains every third fret from 0 through 18 in two dynamic layers (steel Vel02/Vel03, nylon Vel01Finger/Vel03Pick), in the upstream OGG format without re-encoding. File names are string index (0=low E), MIDI note and layer (0/1). Electric WAVs retain the first four seconds, with a short tail fade; the names are root MIDI notes. Adjacent notes are produced by transposing the nearest sample, preserving exact pitch intervals. The app decodes samples before playback and has a procedural fallback if a browser cannot read a format or a sample is unavailable.
