@@ -6,7 +6,7 @@
   const family=tone=>tone==='nylon'?'nylon':tone==='acoustic'?'steel':'electric';
   function pick(tone,string,midi,art='normal'){
     const key=family(tone),bank=entries[key]||[];
-    const layer=key==='electric'?0:key==='nylon'&&art==='soft-strum'?2:art==='accent'||(key==='nylon'&&art==='strum')?1:0;
+    const layer=key==='electric'?0:art==='soft-strum'?2:art==='accent'||(key==='nylon'&&art==='strum')?1:0;
     let best=null,distance=Infinity;
     for(const x of bank){
       if(x.l!==layer||(key!=='electric'&&x.s!==string))continue;

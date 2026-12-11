@@ -4,8 +4,9 @@ const base=path.join(__dirname,'..');
 const sandbox={window:{},Map,AbortController,setTimeout,clearTimeout,fetch:async url=>({ok:!url.includes('missing'),arrayBuffer:async()=>new ArrayBuffer(16)})};
 vm.runInNewContext(fs.readFileSync(path.join(base,'samples/manifest.js'),'utf8')+'\n'+fs.readFileSync(path.join(base,'sample-bank.js'),'utf8'),sandbox);
 const manifest=sandbox.window.GuitarSampleManifest,bank=sandbox.window.GuitarSamples;
-assert.equal(Object.values(manifest).flat().length,222);
+assert.equal(Object.values(manifest).flat().length,264);
 assert.equal(manifest.nylon.filter(x=>x.l===2).length,42);
+assert.equal(manifest.steel.filter(x=>x.l===2).length,42);
 for(const e of Object.values(manifest).flat()){
   const b=fs.readFileSync(path.join(base,'samples',e.p));
   assert.ok(b.length>1000);
@@ -21,6 +22,8 @@ for(let m=40;m<=85;m++)assert.ok(Math.abs(bank.pick('clean',0,m).m-m)<=3);
 assert.equal(bank.family('drive'),'electric');
 assert.equal(bank.pick('nylon',0,40,'strum').l,1);
 assert.equal(bank.pick('nylon',0,40,'soft-strum').l,2);
+assert.equal(bank.pick('acoustic',0,40,'soft-strum').l,2);
+assert.equal(bank.pick('clean',0,40,'soft-strum').p,bank.pick('clean',0,40,'strum').p);
 const fakeAudio={
   decodeAudioData:async()=>({numberOfChannels:1,sampleRate:1000,length:6000,getChannelData:()=>Float32Array.from({length:6000},(_,i)=>.05*Math.sin(i))}),
   createBuffer(chans,len,rate){const x=new Float32Array(len);return {numberOfChannels:chans,length:len,sampleRate:rate,duration:len/rate,getChannelData:()=>x};}
@@ -39,5 +42,8 @@ const fakeAudio={
   assert.notEqual(firm.buffer,light.buffer);assert.equal(firm.rate,light.rate);
   const fallback=new Map([[bank.pick('nylon',0,40,'strum').p,firm.buffer]]);
   assert.equal(bank.sample('nylon',0,40,'soft-strum',fallback).buffer,firm.buffer);
-  console.log('PASS: 222 real audio files; note/string/layer mapping, pitch shifts, light nylon layer and fallback');
+  const steel=await bank.prepare(fakeAudio,[{tone:'acoustic',s:0,m:40,art:'strum'},{tone:'acoustic',s:0,m:40,art:'soft-strum'}]);
+  assert.equal(steel.size,2);
+  assert.notEqual(bank.sample('acoustic',0,40,'strum',steel).buffer,bank.sample('acoustic',0,40,'soft-strum',steel).buffer);
+  console.log('PASS: 264 real audio files; note/string/layer mapping, pitch shifts, light nylon and steel layers and fallback');
 })().catch(e=>{console.error(e);process.exitCode=1;});
