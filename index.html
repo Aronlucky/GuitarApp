@@ -1933,26 +1933,6 @@ const clone = o => JSON.parse(JSON.stringify(o));
 let songs = store.get('ga.songs.v1', null);
 if (!Array.isArray(songs) || !songs.length) songs = clone(DEFAULT_SONGS);
 const saveSongs = () => store.set('ga.songs.v1', songs);
-// новые встроенные песни добавляем и в уже сохранённый список — один раз, удалённые не возвращаем
-const seenDefaults = store.get('ga.defaults.v1', null) || ['wonderwall', '505'];
-DEFAULT_SONGS.forEach(d => {
-  if (seenDefaults.includes(d.id)) return;
-  seenDefaults.push(d.id);
-  if (!songs.some(s => s.id === d.id)) songs.push(clone(d));
-});
-store.set('ga.defaults.v1', seenDefaults);
-// обновляем встроенные песни до новой версии, если пользователь их не редактировал
-DEFAULT_SONGS.forEach(d => {
-  const i = songs.findIndex(s => s.id === d.id);
-  if (i >= 0 && songs[i].drumStyle == null && d.drumStyle != null) songs[i].drumStyle = d.drumStyle;
-  if (i >= 0 && d.easy && !songs[i].easy) songs[i].easy = clone(d.easy); // упрощённая версия — и для отредактированных песен
-  if (i >= 0 && (songs[i].ver || 1) < d.ver) {
-    const touched = songs[i].edited || parseChart(songs[i].chart, songs[i].bpb).lines.some(l => l.lyric);
-    if (!touched) songs[i] = Object.assign(clone(d), { offset: songs[i].offset });
-    else { songs[i].ver = d.ver; setTimeout(() => toast(`Для «${d.title}» есть обновлённая версия: ✎ → «Сбросить к исходной»`), 800); }
-  }
-});
-saveSongs();
 let curSong = null;
 // у песни может быть упрощённая версия (поле easy): переключатель на экране песни, выбор запоминается
 let easyIds = store.get('ga.easy.v1', []);
@@ -2294,6 +2274,28 @@ const libById = id => CHORD_LIB.find(c => c.id === id);
 const sameFrets = (a, b) => a && b && a.length === b.length && a.every((x, i) => x === b[i]);
 const libByFrets = f => CHORD_LIB.find(c => sameFrets(c.f, f));
 const libShape = c => ({ f: c.f, b: c.b || 0, fing: c.fing });
+
+// новые встроенные песни добавляем и в уже сохранённый список — один раз, удалённые не возвращаем
+const seenDefaults = store.get('ga.defaults.v1', null) || ['wonderwall', '505'];
+DEFAULT_SONGS.forEach(d => {
+  if (seenDefaults.includes(d.id)) return;
+  seenDefaults.push(d.id);
+  if (!songs.some(s => s.id === d.id)) songs.push(clone(d));
+});
+store.set('ga.defaults.v1', seenDefaults);
+// обновляем встроенные песни до новой версии, если пользователь их не редактировал
+DEFAULT_SONGS.forEach(d => {
+  const i = songs.findIndex(s => s.id === d.id);
+  if (i >= 0 && songs[i].drumStyle == null && d.drumStyle != null) songs[i].drumStyle = d.drumStyle;
+  if (i >= 0 && d.easy && !songs[i].easy) songs[i].easy = clone(d.easy); // упрощённая версия — и для отредактированных песен
+  if (i >= 0 && (songs[i].ver || 1) < d.ver) {
+    const touched = songs[i].edited || parseChart(songs[i].chart, songs[i].bpb).lines.some(l => l.lyric);
+    if (!touched) songs[i] = Object.assign(clone(d), { offset: songs[i].offset });
+    else { songs[i].ver = d.ver; setTimeout(() => toast(`Для «${d.title}» есть обновлённая версия: ✎ → «Сбросить к исходной»`), 800); }
+  }
+});
+saveSongs();
+
 let learned = new Set(store.get('ga.learned', []));
 const saveLearned = () => store.set('ga.learned', [...learned]);
 let chordFilter = 'all';

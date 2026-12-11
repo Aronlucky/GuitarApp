@@ -1,5 +1,5 @@
 // Офлайн-кэш приложения: сначала сеть для index.html (чтобы приходили обновления), иначе кэш.
-const CACHE = 'guitar-app-v12';
+const CACHE = 'guitar-app-v13';
 const SAMPLE_CACHE = 'guitar-app-samples-v1';
 const ASSETS = ['./', './index.html', './studio.js?v=12', './studio.css?v=12', './course.js?v=12', './course.css?v=12', './sample-bank.js?v=12', './samples/manifest.js?v=12', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
