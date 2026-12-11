@@ -18,13 +18,13 @@ assert.equal(sanitize({...newProject(),softRepeat:true}).softRepeat,true);
 assert.equal(sanitize({...newProject(),softRepeat:undefined}).softRepeat,false);
 function audioParam(){return {value:0,events:[],setValueAtTime(v,t){this.events.push(['set',v,t]);},linearRampToValueAtTime(v,t){this.events.push(['linear',v,t]);},exponentialRampToValueAtTime(v,t){this.events.push(['exp',v,t]);},cancelScheduledValues(t){this.events.push(['cancel',0,t]);},setTargetAtTime(v,t,k){this.events.push(['target',v,t,k]);}};}
 function node(){return {connect(){},disconnect(){}};}
-function run(bpm,softRepeat){
+function run(bpm,softRepeat,tone='acoustic',nylonFeel=false){
   requests=[];const sources=[],gains=[];
   const ac={destination:node(),currentTime:0,createGain(){const n={...node(),gain:audioParam()};gains.push(n);return n;},
     createDynamicsCompressor(){return {...node(),threshold:audioParam(),ratio:audioParam()};},
     createBiquadFilter(){return {...node(),frequency:audioParam(),Q:audioParam()};},
     createBufferSource(){const n={...node(),playbackRate:audioParam(),detune:audioParam(),start(t){this.started=t;},stop(t){this.ended=t;}};sources.push(n);return n;}};
-  const p=newProject();p.tone='acoustic';p.bpm=bpm;p.enabled.drums=false;p.enabled.bass=false;p.softRepeat=softRepeat;
+  const p=newProject();p.tone=tone;p.bpm=bpm;p.enabled.drums=false;p.enabled.bass=false;p.softRepeat=softRepeat;p.nylonFeel=nylonFeel;
   const e=engine(ac,p),dt=60/bpm/4;
   e.guitar(c,'D',1);e.guitar(c,'D',1+dt);e.guitar(c,'u',1+2*dt);e.guitar(c,'D',3);
   const noteGains=gains.filter(g=>g.gain.events.some(x=>x[0]==='linear'));
@@ -44,5 +44,18 @@ for(const bpm of [60,90,120,180,250]){
       assert.ok(b[2]>a[2]);
     }else assert.deepEqual(a,b);
   }
+  const originalNylon=run(bpm,true,'nylon',false),liveNylon=run(bpm,true,'nylon',true);
+  assert.equal(liveNylon.requests.length,originalNylon.requests.length);
+  assert.deepEqual(liveNylon.requests.map(x=>[x.s,x.m]),originalNylon.requests.map(x=>[x.s,x.m]));
+  assert.ok(liveNylon.requests.slice(6,12).every(x=>x.art==='soft-strum'));
+  assert.deepEqual(liveNylon.requests.slice(0,6),originalNylon.requests.slice(0,6));
+  assert.deepEqual(liveNylon.requests.slice(12),originalNylon.requests.slice(12));
+  assert.equal(liveNylon.starts[6],originalNylon.starts[6]);
+  assert.ok(Math.abs(liveNylon.starts[11]-originalNylon.starts[11])<1e-9);
+  for(let i=0;i<24;i++)assert.ok(Math.abs(liveNylon.starts[i]-originalNylon.starts[i])<.003);
+  assert.deepEqual(run(bpm,true,'acoustic',true),soft);
 }
+assert.equal(sanitize({...newProject(),nylonFeel:true}).nylonFeel,true);
+assert.equal(sanitize({...newProject(),nylonFeel:undefined}).nylonFeel,false);
 console.log('PASS: previous sound is default; optional repeat smoothing affects only fast repeated ordinary strokes without changing samples, strings or timing');
+console.log('PASS: optional nylon feel uses real light-pick takes, preserves chord notes and beat boundaries, leaves other tones unchanged');

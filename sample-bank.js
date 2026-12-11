@@ -6,7 +6,7 @@
   const family=tone=>tone==='nylon'?'nylon':tone==='acoustic'?'steel':'electric';
   function pick(tone,string,midi,art='normal'){
     const key=family(tone),bank=entries[key]||[];
-    const layer=key==='electric'?0:art==='accent'||(key==='nylon'&&art==='strum')?1:0;
+    const layer=key==='electric'?0:key==='nylon'&&art==='soft-strum'?2:art==='accent'||(key==='nylon'&&art==='strum')?1:0;
     let best=null,distance=Infinity;
     for(const x of bank){
       if(x.l!==layer||(key!=='electric'&&x.s!==string))continue;
@@ -61,9 +61,13 @@
     const snapshot=new Map(result);snapshot.requested=queue.length;return snapshot;
   }
   function sample(tone,s,m,art,map){
-    const entry=pick(tone,s,m,art);if(!entry)return null;
-    const buffer=map?map.get(entry.p):cachedFile(entry.p);
-    return buffer?{buffer,rate:2**((m-entry.m)/12),root:entry.m}:null;
+    const entry=pick(tone,s,m,art);
+    const candidates=art==='soft-strum'?[entry,pick(tone,s,m,'strum')]:[entry];
+    for(const x of candidates){if(!x)continue;
+      const buffer=map?map.get(x.p):cachedFile(x.p);
+      if(buffer)return {buffer,rate:2**((m-x.m)/12),root:x.m};
+    }
+    return null;
   }
   window.GuitarSamples={pick,prepare,sample,family};
 })();

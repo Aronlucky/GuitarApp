@@ -78,7 +78,7 @@
     for(let i=0;i<beats;i++) drums[i%2?'s':'k'][i*8]=1;
     return {chords:[{at:0,c}],guitar,drums};
   };
-  const newProject = (title='Новая песня')=>({id:id(),title,bpm:100,beats:4,key:0,mode:'major',tone:'acoustic',softRepeat:false,vol:{guitar:75,drums:55,bass:45},enabled:{guitar:true,drums:true,bass:false},bars:[defaultBar()]});
+  const newProject = (title='Новая песня')=>({id:id(),title,bpm:100,beats:4,key:0,mode:'major',tone:'acoustic',softRepeat:false,nylonFeel:false,vol:{guitar:75,drums:55,bass:45},enabled:{guitar:true,drums:true,bass:false},bars:[defaultBar()]});
   function cleanChord(c){
     if(!c||!Number.isInteger(c.root)||c.root<0||c.root>11||!Object.hasOwn(QUAL,c.kind))return null;
     // Names are reconstructed from valid spelling, never arbitrary markup.
@@ -96,6 +96,7 @@
     q.mode=Object.hasOwn(SCALES,p.mode)?p.mode:'major';
     q.tone=Object.hasOwn(SOUNDS,p.tone)?p.tone:'acoustic';
     q.softRepeat=p.softRepeat===true;
+    q.nylonFeel=p.nylonFeel===true;
     for(const k in q.vol){q.vol[k]=bound(Number(p.vol?.[k]??q.vol[k])||0,0,100);q.enabled[k]=typeof p.enabled?.[k]==='boolean'?p.enabled[k]:q.enabled[k];}
     const len=q.beats*TICKS;
     q.bars=p.bars.map(b=>{
@@ -227,7 +228,7 @@
             <div class="st-tools">${btn('rest','Пауза (N.C.)')}${btn('removechord','Убрать смену')}</div>
             <p class="st-help">Выберите позицию в строке «Аккорд», затем нажмите карточку аккорда. Он будет звучать до следующей смены или конца такта.</p>
           </div>
-          <div class="st-panel"><h3>4 · Звук и микшер</h3><label class="st-field" style="margin-top:10px">Гитара<select id="st-tone">${Object.entries(SOUNDS).map(([k,v])=>option(k,v.name,current.tone)).join('')}</select></label><p class="st-small" id="st-sample-status" role="status"></p><label class="st-small" style="display:flex;align-items:center;gap:8px;margin:10px 0"><input type="checkbox" id="st-soft-repeat" ${current.softRepeat?'checked':''}> Мягкий повтор быстрых ударов (эксперимент)</label><div class="st-mixer">${[['guitar','Гитара'],['drums','Ударные'],['bass','Авто-бас']].map(([k,n])=>`<div class="st-mix-row"><label><input type="checkbox" data-enabled="${k}" ${current.enabled[k]?'checked':''}>${n}</label><input type="range" min="0" max="100" value="${current.vol[k]}" data-volume="${k}" aria-label="Громкость: ${n}"><span>${current.vol[k]}%</span></div>`).join('')}</div><p class="st-help">Авто-бас играет основной тон аккорда на каждой четверти. Гитара звучит на основе записей реальных струн. Если запись недоступна, включается синтезатор.</p></div>
+          <div class="st-panel"><h3>4 · Звук и микшер</h3><label class="st-field" style="margin-top:10px">Гитара<select id="st-tone">${Object.entries(SOUNDS).map(([k,v])=>option(k,v.name,current.tone)).join('')}</select></label><p class="st-small" id="st-sample-status" role="status"></p><label class="st-small" style="display:flex;align-items:center;gap:8px;margin:10px 0"><input type="checkbox" id="st-soft-repeat" ${current.softRepeat?'checked':''}> Мягкий повтор быстрых ударов (эксперимент)</label>${current.tone==='nylon'?'<label class="st-small" style="display:flex;align-items:center;gap:8px;margin:10px 0"><input type="checkbox" id="st-nylon-feel" '+(current.nylonFeel?'checked':'')+'> Живой бой на нейлоне (лёгкие записи)</label>':''}<div class="st-mixer">${[['guitar','Гитара'],['drums','Ударные'],['bass','Авто-бас']].map(([k,n])=>`<div class="st-mix-row"><label><input type="checkbox" data-enabled="${k}" ${current.enabled[k]?'checked':''}>${n}</label><input type="range" min="0" max="100" value="${current.vol[k]}" data-volume="${k}" aria-label="Громкость: ${n}"><span>${current.vol[k]}%</span></div>`).join('')}</div><p class="st-help">Авто-бас играет основной тон аккорда на каждой четверти. Гитара звучит на основе записей реальных струн. Если запись недоступна, включается синтезатор.</p></div>
         </div>
         <div class="st-panel"><div class="st-head"><div><h3>3 · Партии такта ${selected+1}</h3><div class="st-small">Бой, перебор и ударные на одной сетке</div></div><label class="st-field">Сетка<select id="st-resolution">${[4,8,16,32].map(n=>option(n,'1/'+n,resolution)).join('')}</select></label></div>
           <div class="st-small">Инструмент рисования гитары</div><div class="st-tools">${TOOLS.map(([v,n,t])=>`<button class="st-btn st-tool ${tool===v?'selected':''}" data-tool="${v}" title="${esc(t)}" aria-label="${esc(t)}" aria-pressed="${tool===v}">${n}</button>`).join('')}</div>
@@ -264,7 +265,9 @@
     let requests=[];
     if(previewChord)requests=guitarNotes(previewChord,'D');
     else for(const b of p.bars)for(let i=0;i<b.guitar.length;i++)if(b.guitar[i]!=='-')requests.push(...guitarNotes(atChord(b,i),b.guitar[i]));
-    return bank.prepare(ac,requests.map(q=>({...q,tone:p.tone})));
+    const planned=requests.map(q=>({...q,tone:p.tone}));
+    if(p.tone==='nylon'&&p.nylonFeel)for(const q of requests)if(q.art==='strum')planned.push({...q,tone:p.tone,art:'soft-strum'});
+    return bank.prepare(ac,planned);
   }
   function reportGuitar(samples){
     if(!samples?.requested)return;
@@ -290,9 +293,9 @@
       for(let i=0;i<len;i++){const a=ring[j],next=(j+1)%n;ring[j]=(a+ring[next])*.5*damp;out[i]=a;j=next;}
       cache.set(m,b);return b;
     }
-    function note(s,m,t,v,short=false,art='normal'){
+    function note(s,m,t,v,short=false,art='normal',sampleArt=art){
       const src=ac.createBufferSource(),g=ac.createGain();
-      const recorded=window.GuitarSamples?.sample(project.tone,s,m,art,samples);
+      const recorded=window.GuitarSamples?.sample(project.tone,s,m,sampleArt,samples);
       let dur=short?.07:project.tone==='muted'?.15:tone.decay;
       const old=voice[s];
       // Optional alternative: soften only a rapid ordinary re-strike of the
@@ -316,11 +319,32 @@
       src.connect(g);g.connect(input);track(src,t,t+dur+.02);voice[s]={g,m,at:t};
       if(tone.chorus){const second=ac.createBufferSource(),wet=ac.createGain();second.buffer=src.buffer;second.playbackRate.value=src.playbackRate.value;second.detune.value=8;wet.gain.value=.23;second.connect(wet);wet.connect(g);track(second,t+.012,t+dur+.02);}
     }
+    let lastNylonStroke=null;
     function guitar(c,action,t){
       const notes=guitarNotes(c,action);if(!notes.length)return;
       const strummed=/[DUdux]/.test(action),gap=Math.min(.013,60/project.bpm/8*.78/Math.max(1,notes.length-1));
       const vol=strummed?(action==='d'||action==='u'?.25:action==='x'?.09:.17):.34;
-      notes.forEach(({s,m,art},i)=>note(s,m,t+(strummed?i*gap:0),vol*(strummed?1-i*.045:1),action==='x',art));
+      // Preserve the original engine unless the user enables live nylon.
+      // Light pick recordings alternate with firm ones, without dropping
+      // strings or transposing beyond the original note mapping.
+      let light=false,curve=1,weight=1;
+      if(project.tone==='nylon'&&project.nylonFeel&&strummed&&action!=='x'){
+        const signature=c.root+':'+c.kind,delta=lastNylonStroke?t-lastNylonStroke.t:Infinity;
+        const repeated=lastNylonStroke?.signature===signature&&delta>0&&delta<=Math.max(.17,60/project.bpm*.28);
+        const index=repeated?lastNylonStroke.index+1:0;
+        if(repeated&&(action==='D'||action==='U')){
+          light=action==='U'||index%2===1;
+          // Subtle change of speed *within* the stroke, never the beat itself.
+          curve=index%2===1?1.07:.93;
+          weight=light?.95:1.02;
+        }
+        lastNylonStroke={t,signature,index};
+      }else if(action!=='-')lastNylonStroke=null;
+      notes.forEach(({s,m,art},i)=>{
+        const span=(notes.length-1)*gap;
+        const offset=strummed&&notes.length>1?(curve===1?i*gap:span*Math.pow(i/(notes.length-1),curve)):0;
+        note(s,m,t+offset,vol*(strummed?1-i*.045:1)*weight,action==='x',art,light?'soft-strum':art);
+      });
     }
     let noise=null;function drum(k,t,velocity){
       const v=velocity===2?1:.65;
@@ -433,6 +457,7 @@
     else if(el.id==='st-mode')mutate(()=>current.mode=v);
     else if(el.id==='st-tone'){mutate(()=>current.tone=v);preview(atChord(bar(),picked));}
     else if(el.id==='st-soft-repeat'){mutate(()=>current.softRepeat=el.checked);}
+    else if(el.id==='st-nylon-feel'){mutate(()=>current.nylonFeel=el.checked);}
     else if(el.id==='st-resolution'){resolution=+v;ensureResolution();if(resolution!==+v)toast('Есть ноты между шагами: сохранена подробная сетка');render();}
     else if(el.id==='st-chromatic'){chromatic=+v;$s('#st-chords').innerHTML=paletteHTML();}
     else if(el.id==='st-gpreset'&&v)guitarPreset(v);
