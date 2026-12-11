@@ -78,7 +78,7 @@
     for(let i=0;i<beats;i++) drums[i%2?'s':'k'][i*8]=1;
     return {chords:[{at:0,c}],guitar,drums};
   };
-  const newProject = (title='Новая песня')=>({id:id(),title,bpm:100,beats:4,key:0,mode:'major',tone:'acoustic',vol:{guitar:75,drums:55,bass:45},enabled:{guitar:true,drums:true,bass:false},bars:[defaultBar()]});
+  const newProject = (title='Новая песня')=>({id:id(),title,bpm:100,beats:4,key:0,mode:'major',tone:'acoustic',softRepeat:false,vol:{guitar:75,drums:55,bass:45},enabled:{guitar:true,drums:true,bass:false},bars:[defaultBar()]});
   function cleanChord(c){
     if(!c||!Number.isInteger(c.root)||c.root<0||c.root>11||!Object.hasOwn(QUAL,c.kind))return null;
     // Names are reconstructed from valid spelling, never arbitrary markup.
@@ -95,6 +95,7 @@
     q.key=Number.isInteger(p.key)?pc(p.key):0;
     q.mode=Object.hasOwn(SCALES,p.mode)?p.mode:'major';
     q.tone=Object.hasOwn(SOUNDS,p.tone)?p.tone:'acoustic';
+    q.softRepeat=p.softRepeat===true;
     for(const k in q.vol){q.vol[k]=bound(Number(p.vol?.[k]??q.vol[k])||0,0,100);q.enabled[k]=typeof p.enabled?.[k]==='boolean'?p.enabled[k]:q.enabled[k];}
     const len=q.beats*TICKS;
     q.bars=p.bars.map(b=>{
@@ -226,7 +227,7 @@
             <div class="st-tools">${btn('rest','Пауза (N.C.)')}${btn('removechord','Убрать смену')}</div>
             <p class="st-help">Выберите позицию в строке «Аккорд», затем нажмите карточку аккорда. Он будет звучать до следующей смены или конца такта.</p>
           </div>
-          <div class="st-panel"><h3>4 · Звук и микшер</h3><label class="st-field" style="margin-top:10px">Гитара<select id="st-tone">${Object.entries(SOUNDS).map(([k,v])=>option(k,v.name,current.tone)).join('')}</select></label><p class="st-small" id="st-sample-status" role="status"></p><div class="st-mixer">${[['guitar','Гитара'],['drums','Ударные'],['bass','Авто-бас']].map(([k,n])=>`<div class="st-mix-row"><label><input type="checkbox" data-enabled="${k}" ${current.enabled[k]?'checked':''}>${n}</label><input type="range" min="0" max="100" value="${current.vol[k]}" data-volume="${k}" aria-label="Громкость: ${n}"><span>${current.vol[k]}%</span></div>`).join('')}</div><p class="st-help">Авто-бас играет основной тон аккорда на каждой четверти. Гитара звучит на основе записей реальных струн. Если запись недоступна, включается синтезатор.</p></div>
+          <div class="st-panel"><h3>4 · Звук и микшер</h3><label class="st-field" style="margin-top:10px">Гитара<select id="st-tone">${Object.entries(SOUNDS).map(([k,v])=>option(k,v.name,current.tone)).join('')}</select></label><p class="st-small" id="st-sample-status" role="status"></p><label class="st-small" style="display:flex;align-items:center;gap:8px;margin:10px 0"><input type="checkbox" id="st-soft-repeat" ${current.softRepeat?'checked':''}> Мягкий повтор быстрых ударов (эксперимент)</label><div class="st-mixer">${[['guitar','Гитара'],['drums','Ударные'],['bass','Авто-бас']].map(([k,n])=>`<div class="st-mix-row"><label><input type="checkbox" data-enabled="${k}" ${current.enabled[k]?'checked':''}>${n}</label><input type="range" min="0" max="100" value="${current.vol[k]}" data-volume="${k}" aria-label="Громкость: ${n}"><span>${current.vol[k]}%</span></div>`).join('')}</div><p class="st-help">Авто-бас играет основной тон аккорда на каждой четверти. Гитара звучит на основе записей реальных струн. Если запись недоступна, включается синтезатор.</p></div>
         </div>
         <div class="st-panel"><div class="st-head"><div><h3>3 · Партии такта ${selected+1}</h3><div class="st-small">Бой, перебор и ударные на одной сетке</div></div><label class="st-field">Сетка<select id="st-resolution">${[4,8,16,32].map(n=>option(n,'1/'+n,resolution)).join('')}</select></label></div>
           <div class="st-small">Инструмент рисования гитары</div><div class="st-tools">${TOOLS.map(([v,n,t])=>`<button class="st-btn st-tool ${tool===v?'selected':''}" data-tool="${v}" title="${esc(t)}" aria-label="${esc(t)}" aria-pressed="${tool===v}">${n}</button>`).join('')}</div>
@@ -258,29 +259,12 @@
     const s=action==='B'?used[0]:6-Number(action);
     return f[s]>=0?[{s,m:OPEN_MIDI[s]+f[s],art:'normal'}]:[];
   }
-  // A fast upstroke usually brushes fewer strings than a full downstroke.
-  // The note times stay inside this grid tick, including at high tempos.
-  function strokePlan(notes,action,t,previous,bpm){
-    const up=/[Uu]/.test(action),accent=/[du]/.test(action),muted=action==='x';
-    const beat=60/bpm,delta=previous?t-previous.t:Infinity;
-    const rapid=delta>0&&delta<=Math.max(.17,beat*.28);
-    const index=rapid?previous.index+1:0;
-    const order=rapid&&up&&!accent?notes.slice(0,Math.min(notes.length,3+(index%2))):notes;
-    const spread=Math.min(beat/8*.78,rapid?.024:.050);
-    const base=muted?.09:accent?.25:up?.142:.17;
-    const strength=rapid&&!accent&&!muted?(up?.77:.86)*(index%2?.96:1.04):1;
-    return {t,index,rapid,notes:order.map((n,i)=>({
-      ...n,at:t+(order.length>1?spread*Math.pow(i/(order.length-1),.88):0),
-      vol:base*strength*(1-i*.055),
-      variant:!muted&&rapid&&!accent&&index%2===1?1:0
-    }))};
-  }
   async function prepareGuitar(ac,p,previewChord){
     const bank=window.GuitarSamples;if(!bank||!p.enabled.guitar)return null;
     let requests=[];
     if(previewChord)requests=guitarNotes(previewChord,'D');
     else for(const b of p.bars)for(let i=0;i<b.guitar.length;i++)if(b.guitar[i]!=='-')requests.push(...guitarNotes(atChord(b,i),b.guitar[i]));
-    return bank.prepare(ac,requests.map(q=>({...q,tone:p.tone,variants:q.art==='strum'})));
+    return bank.prepare(ac,requests.map(q=>({...q,tone:p.tone})));
   }
   function reportGuitar(samples){
     if(!samples?.requested)return;
@@ -306,55 +290,37 @@
       for(let i=0;i<len;i++){const a=ring[j],next=(j+1)%n;ring[j]=(a+ring[next])*.5*damp;out[i]=a;j=next;}
       cache.set(m,b);return b;
     }
-    function envelopeAt(v,t){
-      if(t<=v.start)return .0001;
-      if(t<v.attackEnd)return .0001+(v.amp-.0001)*(t-v.start)/(v.attackEnd-v.start);
-      if(t<v.fadeStart)return v.amp;
-      return v.amp*Math.pow(.0001/v.amp,Math.min(1,(t-v.fadeStart)/(v.end-v.fadeStart)));
-    }
-    function dampVoice(v,t,release){
-      if(!v||t>=v.end)return;
-      const g=v.g.gain,until=Math.min(v.end,t+release);
-      // Cancel the previous long envelope without jumping back to its peak.
-      try{
-        if(typeof g.cancelAndHoldAtTime!=='function')throw Error('Fallback');
-        g.cancelAndHoldAtTime(t);
-      }catch{g.cancelScheduledValues(t);g.setValueAtTime(envelopeAt(v,t),t);}
-      g.linearRampToValueAtTime(.0001,until);
-      for(const source of v.sources){try{source.stop(until+.002);}catch{}}
-    }
-    function note(s,m,t,v,short=false,art='normal',variant=0,rapid=false){
+    function note(s,m,t,v,short=false,art='normal'){
       const src=ac.createBufferSource(),g=ac.createGain();
-      const recorded=window.GuitarSamples?.sample(project.tone,s,m,art,samples,variant);
+      const recorded=window.GuitarSamples?.sample(project.tone,s,m,art,samples);
       let dur=short?.07:project.tone==='muted'?.15:tone.decay;
-      const old=voice[s];dampVoice(old,t,rapid||short?.007:.015);
-      let amp,attack,fadeStart;
+      const old=voice[s];
+      // Optional alternative: soften only a rapid ordinary re-strike of the
+      // same string/note. Do not change voicings, accents, rhythm or samples.
+      const elapsed=old?t-old.at:Infinity;
+      const soft=project.softRepeat===true&&recorded&&!short&&project.tone!=='muted'&&art==='strum'&&old?.m===m&&elapsed>0&&elapsed<=Math.max(.17,60/project.bpm*.28);
+      if(old){old.g.gain.cancelScheduledValues(t);old.g.gain.setTargetAtTime(0,t,.018);}
       if(recorded){
         src.buffer=recorded.buffer;src.playbackRate.value=recorded.rate;
         // Natural decay from the recording; fade out only at the end or on a muted attack.
         if(!short&&project.tone!=='muted')dur=Math.min(3.8,src.buffer.duration/recorded.rate);
-        amp=v*1.22*(.94+Math.random()*.12);attack=rapid?.0035:.0015;
-        fadeStart=Math.max(attack+.0005,dur-Math.min(.075,dur*.65));
+        const amp=v*1.22*(.94+Math.random()*.12)*(soft?.88:1),attack=soft?Math.min(.012,dur*.25):.0015;
+        g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(amp,t+attack);
+        const fade=Math.min(.075,dur*.65);
+        g.gain.setValueAtTime(amp,t+Math.max(.002,attack,dur-fade));g.gain.exponentialRampToValueAtTime(.0001,t+dur);
       }else{
         src.buffer=pluckBuffer(m);const hz=440*2**((m-69)/12);
         src.playbackRate.value=hz*(Math.max(2,Math.round(ac.sampleRate/hz-.5))+.5)/ac.sampleRate;
-        amp=v;attack=.003;fadeStart=attack;
+        g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(v,t+.003);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
       }
-      const end=t+dur;g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(amp,t+attack);
-      g.gain.setValueAtTime(amp,t+fadeStart);g.gain.exponentialRampToValueAtTime(.0001,end);
-      src.connect(g);g.connect(input);track(src,t,end+.02);
-      const active={g,m,start:t,amp,attackEnd:t+attack,fadeStart:t+fadeStart,end,sources:[src]};voice[s]=active;
-      if(tone.chorus){const second=ac.createBufferSource(),wet=ac.createGain();second.buffer=src.buffer;second.playbackRate.value=src.playbackRate.value;second.detune.value=8;wet.gain.value=.23;second.connect(wet);wet.connect(g);track(second,t+.012,end+.02);active.sources.push(second);}
+      src.connect(g);g.connect(input);track(src,t,t+dur+.02);voice[s]={g,m,at:t};
+      if(tone.chorus){const second=ac.createBufferSource(),wet=ac.createGain();second.buffer=src.buffer;second.playbackRate.value=src.playbackRate.value;second.detune.value=8;wet.gain.value=.23;second.connect(wet);wet.connect(g);track(second,t+.012,t+dur+.02);}
     }
-    let lastStroke=null;
     function guitar(c,action,t){
       const notes=guitarNotes(c,action);if(!notes.length)return;
-      if(/[DUdux]/.test(action)){
-        const plan=strokePlan(notes,action,t,lastStroke,project.bpm);
-        lastStroke=plan;
-        if(action==='x')for(let s=0;s<voice.length;s++){dampVoice(voice[s],t,.007);voice[s]=null;}
-        for(const n of plan.notes)note(n.s,n.m,n.at,n.vol,action==='x',n.art,n.variant,plan.rapid);
-      }else{const n=notes[0];note(n.s,n.m,t,.34,false,n.art);}
+      const strummed=/[DUdux]/.test(action),gap=Math.min(.013,60/project.bpm/8*.78/Math.max(1,notes.length-1));
+      const vol=strummed?(action==='d'||action==='u'?.25:action==='x'?.09:.17):.34;
+      notes.forEach(({s,m,art},i)=>note(s,m,t+(strummed?i*gap:0),vol*(strummed?1-i*.045:1),action==='x',art));
     }
     let noise=null;function drum(k,t,velocity){
       const v=velocity===2?1:.65;
@@ -370,10 +336,7 @@
     let lastChord;
     function tick(i,t){const len=project.beats*8,b=project.bars[Math.floor(i/len)],j=i%len,c=atChord(b,j);
       const sig=c?c.root+':'+c.kind:'rest';
-      if(lastChord!==sig){const f=c?frets(c)?.f:null;
-        for(let s=0;s<voice.length;s++){const old=voice[s];if(old&&(!f||f[s]<0||OPEN_MIDI[s]+f[s]!==old.m)){dampVoice(old,t,.012);voice[s]=null;}}
-        lastChord=sig;
-      }
+      if(lastChord!==sig){for(let s=0;s<voice.length;s++){const old=voice[s];if(old){old.g.gain.cancelScheduledValues(t);old.g.gain.setTargetAtTime(0,t,.015);voice[s]=null;}}lastChord=sig;}
       if(project.enabled.guitar)guitar(c,b.guitar[j],t);if(project.enabled.drums)for(const [k] of DRUMS)if(b.drums[k][j])drum(k,t,b.drums[k][j]);if(project.enabled.bass&&j%8===0)bass(c,t);}
     function stopEngine(){const now=ac.currentTime;master.gain.cancelScheduledValues(now);master.gain.setTargetAtTime(0,now,.009);for(const s of sources){try{s.stop(now+.04)}catch{}}setTimeout(()=>{master.disconnect();compressor.disconnect();},90);}
     return {tick,guitar,drum,stop:stopEngine};
@@ -469,6 +432,7 @@
     else if(el.id==='st-key')mutate(()=>{current.key=+v;chromatic=+v;});
     else if(el.id==='st-mode')mutate(()=>current.mode=v);
     else if(el.id==='st-tone'){mutate(()=>current.tone=v);preview(atChord(bar(),picked));}
+    else if(el.id==='st-soft-repeat'){mutate(()=>current.softRepeat=el.checked);}
     else if(el.id==='st-resolution'){resolution=+v;ensureResolution();if(resolution!==+v)toast('Есть ноты между шагами: сохранена подробная сетка');render();}
     else if(el.id==='st-chromatic'){chromatic=+v;$s('#st-chords').innerHTML=paletteHTML();}
     else if(el.id==='st-gpreset'&&v)guitarPreset(v);

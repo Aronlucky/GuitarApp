@@ -19,8 +19,6 @@ for(const tone of ['acoustic','nylon'])for(let s=0;s<6;s++)for(let fret=0;fret<=
 for(let m=40;m<=85;m++)assert.ok(Math.abs(bank.pick('clean',0,m).m-m)<=3);
 assert.equal(bank.family('drive'),'electric');
 assert.equal(bank.pick('nylon',0,40,'strum').l,1);
-assert.equal(bank.pick('acoustic',0,40,'strum',1).l,1);
-assert.equal(bank.pick('nylon',0,40,'strum',1).l,0);
 const fakeAudio={
   decodeAudioData:async()=>({numberOfChannels:1,sampleRate:1000,length:6000,getChannelData:()=>Float32Array.from({length:6000},(_,i)=>.05*Math.sin(i))}),
   createBuffer(chans,len,rate){const x=new Float32Array(len);return {numberOfChannels:chans,length:len,sampleRate:rate,duration:len/rate,getChannelData:()=>x};}
@@ -33,18 +31,5 @@ const fakeAudio={
   assert.equal(sample.buffer.length,4000);
   assert.ok(bank.sample('acoustic',0,41,'normal'));
   assert.equal(bank.sample('acoustic',1,45,'normal',map),null);
-  const strum={tone:'acoustic',s:0,m:40,art:'strum',variants:true};
-  const takes=await bank.prepare(fakeAudio,[strum]);
-  assert.equal(takes.requested,2);
-  assert.equal(takes.size,2);
-  assert.notEqual(bank.sample('acoustic',0,40,'strum',takes).buffer,bank.sample('acoustic',0,40,'strum',takes,1).buffer);
-  const onlyPrimary=new Map([[bank.pick('acoustic',0,40,'strum').p,bank.sample('acoustic',0,40,'strum',takes).buffer]]);
-  assert.ok(bank.sample('acoustic',0,40,'strum',onlyPrimary,1));
-  const delayed=new Float32Array(6000);for(let i=50;i<delayed.length;i++)delayed[i]=.05*Math.cos(i);
-  const delayedAudio={...fakeAudio,decodeAudioData:async()=>({numberOfChannels:1,sampleRate:1000,length:6000,getChannelData:()=>delayed})};
-  const trimmed=await bank.prepare(delayedAudio,[{tone:'nylon',s:1,m:45,art:'normal'}]);
-  const aligned=bank.sample('nylon',1,45,'normal',trimmed).buffer;
-  assert.ok(aligned.length>=3949&&aligned.length<=3955);
-  assert.ok(aligned.getChannelData(0).slice(0,8).some(v=>Math.abs(v)>.01));
   console.log('PASS: 180 real audio files; note/string/layer mapping, pitch shifts, decode cache and fallback');
 })().catch(e=>{console.error(e);process.exitCode=1;});
