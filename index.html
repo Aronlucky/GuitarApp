@@ -613,7 +613,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 <div class="toast" id="toast" hidden></div>
 
 <script src="samples/manifest.js?v=12"></script>
-<script src="sample-bank.js?v=12"></script>
+<script src="sample-bank.js?v=14"></script>
 <script>
 'use strict';
 /* ================= Утилиты ================= */
@@ -688,20 +688,35 @@ function ksBuffer(midi) {
   return buf;
 }
 const voices = new Array(6).fill(null);
-function pluck(str, midi, time, vol, short = false) {
+let lastSongStrum = null;
+function releaseSongVoice(v,time,release) {
+  if(!v||time>=v.end)return;
+  const gain=v.g.gain, end=Math.min(v.end,time+release);
+  try{
+    if(typeof gain.cancelAndHoldAtTime!=='function')throw Error('Fallback');
+    gain.cancelAndHoldAtTime(time);
+  }catch(e){
+    gain.cancelScheduledValues(time);
+    const level=time<v.start?0: v.short&&time>v.start+.02?v.amp*Math.exp(-(time-v.start-.02)/.02):v.amp;
+    gain.setValueAtTime(level,time);
+  }
+  gain.linearRampToValueAtTime(0,end);
+  try{v.src.stop(end+.002);}catch(e){}
+}
+function pluck(str, midi, time, vol, short = false, art = 'normal', variant = 0) {
   const c = ctx(), src = c.createBufferSource(), g = c.createGain();
-  const art = vol >= 0.65 ? 'normal' : 'strum';
   const bank = window.GuitarSamples;
-  const sampled = bank?.sample('acoustic', str, midi, art);
+  const sampled = bank?.sample('acoustic', str, midi, art, null, variant);
   if (sampled) { src.buffer = sampled.buffer; src.playbackRate.value = sampled.rate; }
-  else { src.buffer = ksBuffer(midi); bank?.prepare(c, [{tone:'acoustic',s:str,m:midi,art}]); }
-  g.gain.setValueAtTime(sampled ? vol * 0.68 : vol, time);
+  else { src.buffer = ksBuffer(midi); bank?.prepare(c, [{tone:'acoustic',s:str,m:midi,art,variants:art==='strum'}]); }
+  const prev=voices[str], rapid=prev&&time-prev.start<.28;
+  releaseSongVoice(prev,time,rapid||short?.007:.015);
+  const amp=(sampled ? vol * 0.68 : vol)*(sampled? .96+Math.random()*.08:1);
+  g.gain.setValueAtTime(0,time);g.gain.linearRampToValueAtTime(amp,time+(rapid?.0035:.0015));
   if (short) g.gain.setTargetAtTime(0, time + 0.02, 0.02);
-  const prev = voices[str];
-  if (prev && prev.end > time) { try { prev.g.gain.setTargetAtTime(0, time, 0.012); } catch (e) {} }
   src.connect(g); g.connect(guitarBus);
-  src.start(time); src.stop(time + 2.4);
-  voices[str] = { g, end: time + 2.4 };
+  src.start(time); const end=time+(short?.095:2.4);src.stop(end);
+  voices[str] = { g, src, start:time, end, amp, short };
 }
 /* --- синтез барабанов --- */
 let noiseBuf = null;
@@ -848,18 +863,22 @@ function drumTick(k, t, bpb, style) {
 function muteGuitar() {
   if (!actx) return;
   const t = actx.currentTime;
-  voices.forEach((v, i) => { if (v) { try { v.g.gain.cancelScheduledValues(t); v.g.gain.setTargetAtTime(0, t, 0.03); } catch (e) {} voices[i] = null; } });
+  voices.forEach((v,i)=>{releaseSongVoice(v,t,.025);voices[i]=null;});lastSongStrum=null;
 }
 function playSlot(ch, frets, time, capo) {
   if (!frets) return;
   const used = [0, 1, 2, 3, 4, 5].filter(i => frets[i] >= 0);
   if (!used.length) return;
   if (ch === 'D' || ch === 'U' || ch === 'x') {
-    let order = used;
-    if (ch === 'U') order = used.filter(i => i >= 2).reverse();
-    const gap = ch === 'U' ? 0.008 : 0.011;
-    order.forEach((s, j) => pluck(s, OPEN[s] + capo + frets[s], time + j * gap,
-      ch === 'U' ? 0.42 : ch === 'x' ? 0.35 : 0.62, ch === 'x'));
+    const delta=lastSongStrum?time-lastSongStrum.time:Infinity;
+    const rapid=delta>0&&delta<.28,index=rapid?lastSongStrum.index+1:0;
+    lastSongStrum={time,index};
+    let order=ch==='U'?used.filter(i=>i>=2).reverse():used;
+    if(rapid&&ch==='U')order=order.slice(0,3+index%2);
+    if(ch==='x')voices.forEach((v,i)=>{releaseSongVoice(v,time,.007);voices[i]=null;});
+    const spread=rapid?Math.min(.024,delta*.6):.05;
+    order.forEach((s,j)=>pluck(s,OPEN[s]+capo+frets[s],time+(order.length>1?spread*Math.pow(j/(order.length-1),.88):0),
+      (ch==='U'?.42:ch==='x'?.35:.62)*(rapid&&ch!=='x'?.8:1)*(1-j*.055),ch==='x','strum',rapid&&index%2===1?1:0));
   } else if (/[1-6]/.test(ch)) {
     const s = 6 - Number(ch);
     if (frets[s] >= 0) pluck(s, OPEN[s] + capo + frets[s], time, 0.75);
@@ -868,7 +887,7 @@ function playSlot(ch, frets, time, capo) {
 function prewarm(song) {
   const notes = new Set(), requests = [];
   parseChart(song.chart, song.bpb).events.forEach(e => {
-    if (e.shape) e.shape.f.forEach((f, s) => { if (f >= 0) { const m=OPEN[s]+(song.capo||0)+f; notes.add(m); requests.push({tone:'acoustic',s,m,art:'normal'}); } });
+    if (e.shape) e.shape.f.forEach((f, s) => { if (f >= 0) { const m=OPEN[s]+(song.capo||0)+f; notes.add(m); requests.push({tone:'acoustic',s,m,art:'strum',variants:true}); } });
   });
   notes.forEach(n => ksBuffer(n));
   window.GuitarSamples?.prepare(ctx(),requests);
@@ -3062,7 +3081,7 @@ mSetBpm(M.bpm); mDots();
 renderSongList();
 history.replaceState({ v: 'songs' }, '');
 </script>
-<script src="studio.js?v=12"></script>
+<script src="studio.js?v=14"></script>
 <script src="course.js?v=12"></script>
 </body>
 </html>
