@@ -13,6 +13,16 @@
       const d=Math.abs(x.m-midi)+(key==='electric'&&x.s!==string?.08:0);
       if(d<distance){best=x;distance=d;}
     }
+    if(art==='alternate'&&key==='electric'&&best){
+      // A neighbouring recording gives a real second attack. Transposition
+      // is limited to a major third and playback still targets the same MIDI.
+      let other=null;
+      for(const x of bank){
+        const d=Math.abs(x.m-midi);
+        if(x.m!==best.m&&d<=4&&(!other||d<Math.abs(other.m-midi)))other=x;
+      }
+      return other||best;
+    }
     return best;
   }
   function normalize(ac,decoded){
@@ -69,7 +79,7 @@
   }
   function sample(tone,s,m,art,map){
     const entry=pick(tone,s,m,art);
-    const candidates=art==='soft-strum'?[entry,pick(tone,s,m,'strum')]:[entry];
+    const candidates=art==='alternate'?[entry,pick(tone,s,m,'normal')]:art==='soft-strum'?[entry,pick(tone,s,m,'strum')]:[entry];
     for(const x of candidates){if(!x)continue;
       const buffer=map?map.get(x.p):cachedFile(x.p);
       if(buffer)return {buffer,rate:2**((m-x.m)/12),root:x.m};

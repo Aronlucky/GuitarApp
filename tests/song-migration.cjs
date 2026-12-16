@@ -37,7 +37,7 @@ for (const file of ['index.html', 'guitar-app.html']) {
   assert.match(boot(html, memory).get('#songList').innerHTML, /Wonderwall/);
   const songs = JSON.parse(memory.get('ga.songs.v1'));
   const witness = songs.find(s => s.id === 'witness');
-  witness.ver = 1;
+  witness.ver = 4;
   witness.offset = 1.25;
   witness.chart = '[Am]';
   const custom = { ...songs[0], id: 'custom', title: 'My song', chart: '[C] Hello' };
@@ -46,7 +46,7 @@ for (const file of ['index.html', 'guitar-app.html']) {
   const nodes = boot(html, memory);
   const migrated = JSON.parse(memory.get('ga.songs.v1'));
   const updated = migrated.find(s => s.id === 'witness');
-  assert.equal(updated.ver, 2);
+  assert.equal(updated.ver, 5);
   assert.equal(updated.offset, 1.25);
   assert.notEqual(updated.chart, '[Am]');
   assert.deepEqual(migrated.find(s => s.id === 'custom'), custom);
@@ -58,7 +58,7 @@ for (const file of ['index.html', 'guitar-app.html']) {
   memory.set('ga.songs.v1', JSON.stringify(migrated));
   boot(html, memory);
   const edited = JSON.parse(memory.get('ga.songs.v1')).find(s => s.id === 'witness');
-  assert.equal(edited.ver, 2);
+  assert.equal(edited.ver, 5);
   assert.equal(edited.chart, '[Am] My lyrics');
   console.log(`${file}: song migration OK`);
 }

@@ -42,6 +42,11 @@ const fakeAudio={
   assert.notEqual(firm.buffer,light.buffer);assert.equal(firm.rate,light.rate);
   const fallback=new Map([[bank.pick('nylon',0,40,'strum').p,firm.buffer]]);
   assert.equal(bank.sample('nylon',0,40,'soft-strum',fallback).buffer,firm.buffer);
+  const alt=await bank.prepare(fakeAudio,['normal','alternate'].map(art=>({tone:'hall',s:3,m:64,art})));
+  assert.equal(alt.size,2);
+  const a=bank.sample('hall',3,64,'normal',alt),b=bank.sample('hall',3,64,'alternate',alt);
+  assert.notEqual(a.buffer,b.buffer);
+  assert.ok(Math.abs(b.root+12*Math.log2(b.rate)-64)<1e-8);
   const steel=await bank.prepare(fakeAudio,[{tone:'acoustic',s:0,m:40,art:'strum'},{tone:'acoustic',s:0,m:40,art:'soft-strum'}]);
   assert.equal(steel.size,2);
   assert.notEqual(bank.sample('acoustic',0,40,'strum',steel).buffer,bank.sample('acoustic',0,40,'soft-strum',steel).buffer);
