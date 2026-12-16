@@ -251,7 +251,7 @@
         ${btn('rename','Переименовать')}${selected!==g.start?btn('split','＋ Часть отсюда'):''}${g.start?btn('merge','Объединить с предыдущей'):''}
       </div>
       <div class="st-bars">`+current.bars.slice(start,end).map((main,k)=>{const b=part(main),i=start+k;
-      const segments=b.chords.map((x,j)=>`<span style="flex:${(b.chords[j+1]?.at??current.beats*8)-x.at}" title="${esc(label(x.c))}">${esc(label(x.c))}</span>`).join('');
+      const segments=b.chords.map((x,j)=>`<span data-slot="${j}" style="flex:${(b.chords[j+1]?.at??current.beats*8)-x.at}" title="${esc(label(x.c))}">${esc(label(x.c))}</span>`).join('');
       return `<button class="st-bar ${i===selected?'selected':''}" data-bar="${i}" aria-pressed="${i===selected}" aria-label="Такт ${i+1}: ${esc(b.chords.map(x=>label(x.c)).join(', '))}"><span class="st-bar-top"><b>Такт ${i+1}</b><span>${b.tone?SOUNDS[b.tone].name.split(' · ').pop():b.chords.length+' акк.'}</span></span><span class="st-bar-segments">${segments}</span><span class="st-bar-rhythm" aria-hidden="true">${b.guitar.map((v,j)=>j%2===0||v!=='-'?`<i class="${v!=='-'?'hit':''}"></i>`:'').join('')}</span></button>`;
     }).join('')+`</div><div class="st-row st-nav">
       ${btn('add','＋ Такт после '+(selected+1))}
@@ -285,7 +285,7 @@
     const b=bar(),c=atChord(b,picked),shape=frets(c),total=clock(current).total;
     root.innerHTML=`
       <div class="st-hero"><div><div class="st-kicker">Guitar Studio</div><h2>Студия песен</h2><div class="muted">Соберите гармонию, придумайте ритм и услышите свою идею.</div></div><div class="st-row">${btn('new','＋ Новый проект')}${btn('import','Импорт JSON')}${btn('export','Экспорт JSON')}${btn('wav','↓ WAV')}</div><input type="file" id="st-import" accept=".json,application/json" class="st-file-input"></div>
-      <div class="st-course-entry"><div><strong>🎼 Научиться сочинять музыку</strong><div class="st-small">Интерактивный курс для начинающих: от первых аккордов до своей песни.</div></div>${btn('course','Открыть курс →','primary')}</div>
+      <div class="st-course-entry"><div><strong>🎼 Научиться сочинять музыку</strong><div class="st-small">Интерактивный курс для начинающих: от первых аккордов до своей песни.</div></div><div class="st-row">${btn('melody','♫ Мелодии','primary')}${btn('course','Открыть курс →')}</div></div>
       <div class="st-panel">
         <div class="st-fields">
           <label class="st-field st-grow">Название<input id="st-title" type="text" maxlength="100" value="${esc(current.title)}"></label>
@@ -297,7 +297,7 @@
         <div class="st-transport"><button class="st-btn primary st-play" data-act="play" id="st-play">${transport.running?'Ⅱ Пауза':'▶ Играть'}</button>${btn('stop','■ Стоп')}${btn('from','▶ С такта')}${btn('loop','↻ Цикл',looping?'selected':'')}${btn('undo','↶ Отмена')}${btn('redo','↷ Повтор')}<span class="st-time" id="st-time">0:00 / ${fmtTime(total)}</span><span class="st-save-status" id="st-status">${storageOK?'● Сохранено на устройстве':'Ошибка сохранения'}</span></div>
         <div class="st-progress" role="progressbar" aria-label="Позиция воспроизведения" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="st-progress"></i></div>
       </div>
-      <div class="st-panel st-timeline"><div class="st-head"><div><h3>1 · Таймлайн</h3><div class="st-small">${current.bars.length} такт(ов) · ${fmtTime(total)} · выберите такт для редактирования</div></div><div class="st-row">${btn('duplicate','Дублировать')}${btn('left','←')}${btn('right','→')}${btn('delete','Удалить такт','danger')}</div></div>${timelineHTML()}</div>
+      <div class="st-panel st-timeline"><div class="st-head"><div><h3>1 · Таймлайн</h3><div class="st-small">${current.bars.length} такт(ов) · ${fmtTime(total)} · перетащите аккорд мышью, чтобы изменить порядок</div></div><div class="st-row">${btn('duplicate','Дублировать')}${btn('left','←')}${btn('right','→')}${btn('delete','Удалить такт','danger')}</div></div>${timelineHTML()}</div>
       <div class="st-grid-layout">
         <div class="st-stack">
           <div class="st-panel"><div class="st-head"><div><h3>2 · Гармония</h3><div class="st-small">Аккорды по ступеням тональности</div></div></div>
@@ -718,6 +718,66 @@
       download(data,p.title.replace(/[<>:"/\\|?*]/g,'_')+'.wav','audio/wav');toast('WAV готов');
     }catch(e){toast('Не удалось экспортировать WAV: '+e.message);}finally{exporting=false;}
   }
+  // Move only chord values. Timing, rhythm and the other lanes remain in place.
+  function moveChord(p,track,from,to){
+    const slots=p.bars.flatMap(b=>part(b,track).chords);
+    const a=slots.indexOf(from),b=slots.indexOf(to);
+    if(a<0||b<0||a===b)return;
+    const value=from.c;
+    if(!to.c)from.c=null;
+    else for(let i=a,d=Math.sign(b-a);i!==b;i+=d)slots[i].c=slots[i+d].c;
+    to.c=value;
+  }
+  let drag=null;
+  function slotAt(el){
+    const card=el?.closest('.st-bar');
+    if(!card)return;
+    const node=el.closest('[data-slot]')||card.querySelector('[data-slot]');
+    const index=+card.dataset.bar;
+    return {node,index,slot:part(current.bars[index]).chords[+node.dataset.slot]};
+  }
+  root.addEventListener('pointerdown',e=>{
+    if(e.button!==0||e.pointerType==='touch'||!e.target.closest('[data-slot]'))return;
+    const src=slotAt(e.target);
+    if(src?.slot.c)drag={src,x:e.clientX,y:e.clientY,id:e.pointerId,selected,picked};
+  });
+  root.addEventListener('pointermove',e=>{
+    if(!drag||drag.id!==e.pointerId)return;
+    if(!drag.ghost){
+      if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5)return;
+      root.setPointerCapture(e.pointerId);
+      drag.ghost=document.createElement('div');drag.ghost.className='st-ghost';
+      drag.ghost.textContent=label(drag.src.slot.c);document.body.append(drag.ghost);
+      drag.src.node.classList.add('st-lift');
+    }
+    drag.ghost.style.transform='translate('+(e.clientX+10)+'px,'+(e.clientY+12)+'px)';
+    const target=document.elementFromPoint(e.clientX,e.clientY);
+    const dst=slotAt(target);
+    drag.hover?.classList.remove('st-target');
+    drag.hover=dst?.node;drag.hover?.classList.add('st-target');
+    const jump=target?.closest('[data-jump]:not(:disabled)');
+    if(jump!==drag.jump){
+      clearTimeout(drag.timer);drag.jump=jump;
+      if(jump)drag.timer=setTimeout(()=>chooseBar(+jump.dataset.jump),500);
+    }
+  });
+  function endDrag(e){
+    if(!drag)return;
+    const d=drag;drag=null;
+    clearTimeout(d.timer);
+    if(!d.ghost)return;
+    d.ghost.remove();d.hover?.classList.remove('st-target');d.src.node.classList.remove('st-lift');
+    if(root.hasPointerCapture(d.id))root.releasePointerCapture(d.id);
+    const dst=e?.type==='pointerup'&&slotAt(document.elementFromPoint(e.clientX,e.clientY));
+    if(dst&&dst.slot!==d.src.slot)mutate(()=>{
+      moveChord(current,lane,d.src.slot,dst.slot);selected=dst.index;picked=dst.slot.at;
+    });
+    else if(selected!==d.selected){selected=d.selected;picked=d.picked;ensureResolution();render();}
+  }
+  window.addEventListener('pointerup',endDrag);
+  window.addEventListener('pointercancel',endDrag);
+  window.addEventListener('blur',endDrag);
+  window.addEventListener('keydown',e=>{if(e.key==='Escape')endDrag();});
   root.addEventListener('keydown',e=>{
     if(e.target.id==='st-go'&&e.key==='Enter')e.target.blur();
   });
@@ -739,7 +799,7 @@
       lane=current.tracks.length-1;
     });
     else if(a==='drop'&&lane)mutate(()=>{current.tracks.splice(lane,1);for(const b of current.bars)b.parts.splice(lane-1,1);lane--;});
-    else if(a==='course'){history.replaceState({v:'course'},'');show('course');}
+    else if(a==='course'||a==='melody'){history.replaceState({v:a},'');show(a);}
     else if(a==='play'){transport.running||transport.loading?stop(false):play();}
     else if(a==='stop')stop(true);
     else if(a==='from')play(selected*current.beats*8+picked);
@@ -994,7 +1054,7 @@
     open(){if(!initialized){initialized=true;ensureResolution();}render();},
     leave(){if(initialized)stop(true);},
     course:{
-      notes:NOTES.slice(), tones:Object.fromEntries(Object.entries(SOUNDS).map(([k,v])=>[k,v.name])),
+      notes:NOTES.slice(), tuning:OPEN_MIDI.slice(), tones:Object.fromEntries(Object.entries(SOUNDS).map(([k,v])=>[k,v.name])),
       scale:(key,mode)=>copy(scaleChords(key,mode)), newProject, defaultBar,
       diagram(c){const shape=frets(c);return shape?diagramSVG(shape,56):'';},
       play:playCourseAudio,stop:stopCourseAudio,

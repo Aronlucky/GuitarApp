@@ -6,7 +6,7 @@ const path = require('node:path');
 const base = path.join(__dirname,'..');
 const src = fs.readFileSync(path.join(base,'studio.js'),'utf8').replace(
   'window.GuitarStudio={',
-  'window.__test={scaleChords,frets,INTERVALS,SCALES,chord,pc,sanitize,newProject,atChord};window.GuitarStudio={'
+  'window.__test={moveChord,scaleChords,frets,INTERVALS,SCALES,chord,pc,sanitize,newProject,atChord};window.GuitarStudio={'
 );
 const html=fs.readFileSync(path.join(base,'index.html'),'utf8');
 const chordDefinitions=html.match(/const CHORDS = \{[\s\S]*?\n\};/)[0];
@@ -81,3 +81,13 @@ assert.match(tabHTML(score,0,1),/<em>0<\/em>/);
 assert.match(tabHTML(score,0,1),/data-gt="1"/);
 assert.equal(sections(newProject()).length,1);
 console.log('PASS: section markers and independent six-string tabs');
+
+const sequence={bars:[{chords:[{at:0,c:'A'},{at:8,c:'B'}]},{chords:[{at:0,c:'C'},{at:16,c:null}]}]};
+const slots=sequence.bars.flatMap(b=>b.chords);
+sandbox.window.__test.moveChord(sequence,0,slots[0],slots[2]);
+assert.deepEqual(slots.map(x=>x.c),['B','C','A',null]);
+sandbox.window.__test.moveChord(sequence,0,slots[2],slots[0]);
+sandbox.window.__test.moveChord(sequence,0,slots[1],slots[3]);
+assert.deepEqual(slots.map(x=>x.c),['A',null,'C','B']);
+assert.deepEqual(slots.map(x=>x.at),[0,8,0,16]);
+console.log('PASS: chord movement across bars, pauses and timing');
