@@ -254,7 +254,12 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .countin{font-size:64px;font-weight:800;color:var(--accent)}
 .play .beat-dots{justify-content:flex-start;gap:8px;min-height:20px}
 .play .beat-dots i{width:18px;height:18px}
-.play .strum{margin-top:10px}
+.play .strum{margin-top:10px;min-width:0}
+#pStrum{grid-template-columns:minmax(0,1fr)}
+#pStrum .legend{font-size:12px;margin:0}
+#pStrum .legend+.strum{margin:0}
+#pStrum .legend+.strum .g{border:0;width:auto}
+@media(max-height:700px){#pStrum{max-height:110px;overflow:auto}.stage{max-height:60vh;overflow:auto}}
 .play .strum .s{padding:3px 0}
 .play .strum .s .g{font-size:16px;height:20px}
 .karaoke{margin-top:12px;min-height:90px}
@@ -311,7 +316,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   .stage{flex:1;overflow-y:auto}
 }
 </style>
-<link rel="stylesheet" href="studio.css?v=12">
+<link rel="stylesheet" href="studio.css?v=18">
 <link rel="stylesheet" href="course.css?v=12">
 </head>
 <body>
@@ -340,6 +345,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
     <div id="songHead"></div>
     <div class="play-cta">
       <button class="btn primary" id="playBtn">▶ Режим игры</button>
+      <button class="btn" id="toStudio">Открыть копию в студии</button>
     </div>
     <div class="seg-tabs" id="songTabs">
       <button data-pane="chart" class="on">Аккорды и текст</button>
@@ -510,6 +516,8 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
         <div class="rate-row" id="pRates"></div>
       </div>
 
+      <label class="field">Аранжировка<select id="pMix"></select></label>
+      <div id="pLayers" class="row" style="flex-wrap:wrap;margin:8px 0"></div>
       <label class="field">Бой / перебор для озвучки
         <select id="pStrumSel"></select>
       </label>
@@ -612,8 +620,8 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 
 <div class="toast" id="toast" hidden></div>
 
-<script src="samples/manifest.js?v=17"></script>
-<script src="sample-bank.js?v=17"></script>
+<script src="samples/manifest.js?v=18"></script>
+<script src="sample-bank.js?v=18"></script>
 <script>
 'use strict';
 /* ================= Утилиты ================= */
@@ -713,60 +721,11 @@ function noise() {
   for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
   return noiseBuf;
 }
-function drumHit(kind, time, vel = 1) {
-  const c = ctx();
-  if (kind === 'k') { // бочка
-    const o = c.createOscillator(), g = c.createGain();
-    o.frequency.setValueAtTime(180, time); o.frequency.exponentialRampToValueAtTime(55, time + 0.12);
-    g.gain.setValueAtTime(0.0001, time); g.gain.exponentialRampToValueAtTime(1.1 * vel, time + 0.003);
-    g.gain.exponentialRampToValueAtTime(0.0001, time + 0.32);
-    o.connect(g); g.connect(drumBus); o.start(time); o.stop(time + 0.35);
-    // щелчок колотушки — чтобы бочку было слышно и на динамиках ноутбука/телефона
-    const n = c.createBufferSource(), f = c.createBiquadFilter(), ng = c.createGain();
-    n.buffer = noise(); f.type = 'bandpass'; f.frequency.value = 2800; f.Q.value = 0.8;
-    ng.gain.setValueAtTime(0.35 * vel, time); ng.gain.exponentialRampToValueAtTime(0.0001, time + 0.025);
-    n.connect(f); f.connect(ng); ng.connect(drumBus); n.start(time); n.stop(time + 0.03);
-    return;
-  }
-  const n = c.createBufferSource(); n.buffer = noise();
-  const f = c.createBiquadFilter(), g = c.createGain();
-  if (kind === 's') { // малый барабан: шум + тон
-    f.type = 'highpass'; f.frequency.value = 1200;
-    g.gain.setValueAtTime(0.0001, time); g.gain.exponentialRampToValueAtTime(0.75 * vel, time + 0.002);
-    g.gain.exponentialRampToValueAtTime(0.0001, time + 0.2);
-    const o = c.createOscillator(), og = c.createGain(); o.type = 'triangle';
-    o.frequency.setValueAtTime(210, time); o.frequency.exponentialRampToValueAtTime(150, time + 0.08);
-    og.gain.setValueAtTime(0.5 * vel, time); og.gain.exponentialRampToValueAtTime(0.0001, time + 0.1);
-    o.connect(og); og.connect(drumBus); o.start(time); o.stop(time + 0.12);
-    n.start(time); n.stop(time + 0.22);
-  } else if (kind === 'c') { // тарелка-крэш
-    f.type = 'highpass'; f.frequency.value = 4500;
-    g.gain.setValueAtTime(0.0001, time); g.gain.exponentialRampToValueAtTime(0.42 * vel, time + 0.003);
-    g.gain.exponentialRampToValueAtTime(0.0001, time + 1.6);
-    n.start(time, Math.random() * 0.3); n.stop(time + 1.65);
-  } else if (kind === 'tb') { // бубен: две быстрые «звенелки»
-    f.type = 'bandpass'; f.frequency.value = 8200; f.Q.value = 1.4;
-    g.gain.setValueAtTime(0.0001, time); g.gain.exponentialRampToValueAtTime(0.5 * vel, time + 0.002);
-    g.gain.exponentialRampToValueAtTime(0.12 * vel, time + 0.025);
-    g.gain.exponentialRampToValueAtTime(0.0001, time + 0.13);
-    n.start(time, Math.random() * 0.5); n.stop(time + 0.15);
-  } else if (kind === 't' || kind === 'T') { // томы: t — высокий, T — напольный
-    const o = c.createOscillator(), og = c.createGain(), hi = kind === 't';
-    o.frequency.setValueAtTime(hi ? 210 : 115, time); o.frequency.exponentialRampToValueAtTime(hi ? 150 : 80, time + 0.2);
-    og.gain.setValueAtTime(0.0001, time); og.gain.exponentialRampToValueAtTime(0.9 * vel, time + 0.003);
-    og.gain.exponentialRampToValueAtTime(0.0001, time + 0.45);
-    o.connect(og); og.connect(drumBus); o.start(time); o.stop(time + 0.5);
-    f.type = 'lowpass'; f.frequency.value = 2500;
-    g.gain.setValueAtTime(0.15 * vel, time); g.gain.exponentialRampToValueAtTime(0.0001, time + 0.05);
-    n.start(time); n.stop(time + 0.06);
-  } else { // хай-хэт: h — закрытый, o — открытый
-    const open = kind === 'o';
-    f.type = 'highpass'; f.frequency.value = 7500;
-    g.gain.setValueAtTime(0.0001, time); g.gain.exponentialRampToValueAtTime(0.32 * vel, time + 0.001);
-    g.gain.exponentialRampToValueAtTime(0.0001, time + (open ? 0.28 : 0.045));
-    n.start(time, Math.random() * 0.5); n.stop(time + (open ? 0.3 : 0.06));
-  }
-  n.connect(f); f.connect(g); g.connect(drumBus);
+let liveKit;
+function drumHit(kind,time,vel=1){
+  const c=ctx();
+  liveKit??=GuitarStudio.makeKit(c,drumBus,(s,t,end)=>{s.start(t);s.stop(end);});
+  liveKit(kind,time,vel);
 }
 // стили ударных: строки по 16 шестнадцатых на такт 4/4 (x — удар, > — акцент на хэте, o — открытый хэт)
 const DRUM_STYLES = [
@@ -850,28 +809,22 @@ function muteGuitar() {
   const t = actx.currentTime;
   voices.forEach((v, i) => { if (v) { try { v.g.gain.cancelScheduledValues(t); v.g.gain.setTargetAtTime(0, t, 0.03); } catch (e) {} voices[i] = null; } });
 }
-function playSlot(ch, frets, time, capo) {
-  if (!frets) return;
-  const used = [0, 1, 2, 3, 4, 5].filter(i => frets[i] >= 0);
-  if (!used.length) return;
-  if (ch === 'D' || ch === 'U' || ch === 'x') {
-    let order = used;
-    if (ch === 'U') order = used.filter(i => i >= 2).reverse();
-    const gap = ch === 'U' ? 0.008 : 0.011;
-    order.forEach((s, j) => pluck(s, OPEN[s] + capo + frets[s], time + j * gap,
-      ch === 'U' ? 0.42 : ch === 'x' ? 0.35 : 0.62, ch === 'x'));
-  } else if (/[1-6]/.test(ch)) {
-    const s = 6 - Number(ch);
-    if (frets[s] >= 0) pluck(s, OPEN[s] + capo + frets[s], time, 0.75);
+let audition;
+async function previewPattern(s,p,idx,origin,beats){
+  const ac=ctx(),project=GuitarStudio.arrange(s,p,s.id==='witness'&&idx<5?-1:idx,isEasy(s));
+  const token=++listenToken;
+  audition?.stop();
+  const samples=await GuitarStudio.prepareGuitar(ac,project);
+  if(token!==listenToken)return;
+  audition=GuitarStudio.engine(ac,project,ac.destination,samples);
+  const t0=ac.currentTime+.1,unit=60/s.bpm;
+  for(let i=0;i<beats*8;i++){
+    const t=t0+i*unit/8;
+    if(i%8===0)click(t,i%(8*s.bpb)===0,.35);
+    audition.tick(Math.round(origin*8)+i,t,true,false,false);
   }
-}
-function prewarm(song) {
-  const notes = new Set(), requests = [];
-  parseChart(song.chart, song.bpb).events.forEach(e => {
-    if (e.shape) e.shape.f.forEach((f, s) => { if (f >= 0) { const m=OPEN[s]+(song.capo||0)+f; notes.add(m); requests.push({tone:'acoustic',s,m,art:'normal'}); } });
-  });
-  notes.forEach(n => ksBuffer(n));
-  window.GuitarSamples?.prepare(ctx(),requests);
+  setTimeout(()=>{if(token===listenToken)audition?.stop();},(unit*beats+3)*1000);
+  return t0;
 }
 
 /* ================= Аккорды ================= */
@@ -1701,10 +1654,10 @@ E |---------3-------|-1---------------|
 • Длина частей указана по студийной записи (5:21) — при игре под запись сверьте синхронизацию.`
   },
   {
-    id: 'witness', ver: 2, drumStyle: 3, title: 'Witness', artist: 'Makthaverskan', color: '#7c2d12',
-    bpm: 104, bpb: 4, capo: 0, key: 'Dm (ре эолийский)',
+    id: 'witness', ver: 3, offset: 1.38, drumStyle: 3, title: 'Witness', artist: 'Makthaverskan', color: '#7c2d12',
+    bpm: 164, bpb: 4, capo: 0, key: 'Dm (ре эолийский)',
     strums: [
-      { name: 'Рифф — одна нота шестнадцатыми на 3-й струне (мелодия — во вкладке «Табы»)', pattern: '3333333333333333|3333333333334---' },
+      { name: 'Рифф · 3-я струна, смена ладов по табам', pattern: '33333333|33333-3-|33333333|333-3-4-' },
       { name: 'Бой восьмыми вниз — вступление 2, припев, кода', pattern: 'DDDDDDDD' },
       { name: 'Куплет — арпеджио сверху вниз шестнадцатыми (Dsus2 → Fsus2)', pattern: '1112222233334---|12222233334445--' },
       { name: 'Бридж — восьмые с глушением ладонью', pattern: 'xxxxxxxx' },
@@ -1712,15 +1665,15 @@ E |---------3-------|-1---------------|
       { name: 'Для новичков (четверти)', pattern: 'DDDD' }
     ],
     chart: [
-      '{section: Вступление 1 — рифф}', '{strum: 1}', '{comment: на втором круге вступает вторая гитара: один удар Fsus2 на 8-м ладу}', rep(WI_RIFF, 2),
-      '{section: Вступление 2}', '{strum: 2}', '{comment: аккорды-«сусы» одной формой, которая едет по грифу: 5-й → 8-й → 12-й лад}', rep(WI_STRUM, 2),
+      '{section: Вступление 1 — рифф}', '{strum: 1}', '{comment: на втором круге вступает вторая гитара: один удар Fsus2 на 8-м ладу}', rep(WI_RIFF, 6),
+      '{section: Вступление 2}', '{strum: 2}', '{comment: аккорды-«сусы» одной формой, которая едет по грифу: 5-й → 8-й → 12-й лад}', rep(WI_STRUM, 4),
       '{section: Припев}', WI_CH,
-      '{section: Куплет 1}', '{strum: 3}', rep(WI_V, 8),
+      '{section: Куплет 1}', '{strum: 3}', rep(WI_V, 10),
       '{section: Вступление 2}', '{strum: 2}', rep(WI_STRUM, 2),
       '{section: Припев}', WI_CH,
-      '{section: Куплет 2}', '{strum: 3}', rep(WI_V, 8),
-      '{section: Бридж}', '{strum: 4}', '{comment: открытая 4-я струна гудит, сверху ходят ноты на 3-й струне; вторая гитара вступает на 5-м такте}', rep('[D5] [D5] [D5] [D5]', 3),
-      '{section: Кода}', '{strum: 2}', '{comment: рифф и бой звучат вместе — одной гитарой играйте бой}', rep(WI_STRUM, 4),
+      '{section: Куплет 2}', '{strum: 3}', rep(WI_V, 12),
+      '{section: Бридж}', '{strum: 4}', '{comment: открытая 4-я струна гудит, сверху ходят ноты на 3-й струне; вторая гитара вступает на 5-м такте}', rep('[D5] [D5] [D5] [D5]', 4),
+      '{section: Кода}', '{strum: 2}', '{comment: рифф и бой звучат вместе — одной гитарой играйте бой}', rep(WI_STRUM, 8),
       '{strum: 5}', '[Dsus2 V]'
     ].join('\n'),
     easy: {
@@ -1733,15 +1686,15 @@ E |---------3-------|-1---------------|
         { name: 'Финальный удар', pattern: 'D-------' }
       ],
       chart: [
-        '{section: Вступление 1 — рифф}', '{strum: 1}', '{comment: рифф играется на 4-й струне — без аккорда, только открытая струна и лады 2, 3, 5}', rep(WE_RIFF, 2),
-        '{section: Вступление 2}', '{strum: 2}', '{comment: открытые струны звенят всё время — это и есть «дух» оригинала}', rep(WE_STRUM, 2),
+        '{section: Вступление 1 — рифф}', '{strum: 1}', '{comment: рифф играется на 4-й струне — без аккорда, только открытая струна и лады 2, 3, 5}', rep(WE_RIFF, 6),
+        '{section: Вступление 2}', '{strum: 2}', '{comment: открытые струны звенят всё время — это и есть «дух» оригинала}', rep(WE_STRUM, 4),
         '{section: Припев}', rep(WE_CH, 2),
-        '{section: Куплет 1}', '{strum: 3}', rep(WE_V, 8),
+        '{section: Куплет 1}', '{strum: 3}', rep(WE_V, 10),
         '{section: Вступление 2}', '{strum: 2}', rep(WE_STRUM, 2),
         '{section: Припев}', rep(WE_CH, 2),
-        '{section: Куплет 2}', '{strum: 3}', rep(WE_V, 8),
-        '{section: Бридж}', '{strum: 4}', rep('[D5] [D5] [D5] [D5]', 3),
-        '{section: Кода}', '{strum: 2}', rep(WE_STRUM, 4),
+        '{section: Куплет 2}', '{strum: 3}', rep(WE_V, 12),
+        '{section: Бридж}', '{strum: 4}', rep('[D5] [D5] [D5] [D5]', 4),
+        '{section: Кода}', '{strum: 2}', rep(WE_STRUM, 8),
         '{strum: 5}', '[Dsus2]'
       ].join('\n'),
       tabs:
@@ -1786,7 +1739,7 @@ D |-------0-------0-|-------3-------3-|
 Советы:
 • Dsus2 → Fmaj7: средний палец остаётся на 2-м ладу 3-й струны — это «якорь», переставляются только остальные пальцы.
 • Asus2 ставится двумя пальцами на 2-й лад 4-й и 3-й струн — проще не бывает.
-• Начните на 70–80 BPM (ползунок темпа в режиме игры), затем поднимайте до 104.
+• Начните на 70–80 BPM (ползунок темпа в режиме игры), затем поднимайте до 164.
 • Звук — как во вкладке «Звук»: хорус и длинный реверб сразу делают упрощённую версию похожей на запись.
 • Когда эта версия пойдёт легко, переключитесь на «Оригинал» — там те же части, только формы с баррэ.`
     },
@@ -1830,7 +1783,7 @@ Time = 6 | 1 час — длинный хвост
 Tone = 5 | 12 часов
 
 # Дилей (по желанию) — «эхо-камера»
-Время: 577 мс (четверть при 104 BPM) или 433 мс (четверть с точкой).
+Время: 366 мс (четверть при 164 BPM) или 549 мс (четверть с точкой).
 Mix = 2 | ≈ 20 %, едва слышно
 Feedback = 2 | 1–2 повтора
 
@@ -1852,7 +1805,7 @@ Reverb = 5 | если реверб встроен в комбик`,
     tabs:
 `Строй стандартный, без каподастра. Тональность — ре минор (эолийский лад, с нотой си-бемоль).
 Главный приём песни — одна и та же форма «сус-аккорда» (как A-баррэ, но 2-я струна на ладу баррэ), которая едет по грифу: 5-й лад — Dsus2, 8-й — Fsus2, 12-й — Asus2.
-Темп 104 BPM, но рифф играется шестнадцатыми, поэтому песня звучит быстро.
+Темп аранжировки около 164 BPM. Один круг вступительного риффа занимает четыре такта восьмыми.
 
 Аппликатуры (цифра — лад):
       Dsus2 V  Fsus2 VIII  Asus2 XII   C    Bb    D5
@@ -1863,7 +1816,7 @@ D |----7--------10----------14-------2----3-----0---|
 A |----5--------8-----------12-------3----1-----x---|
 E |----x--------x-----------x--------x----x-----x---|
 
-Вступление 1 — рифф на 3-й струне, шестнадцатыми, по 2 удара на ноту.
+Вступление 1 — рифф на 3-й струне восьмыми. Каждый такт старой табулатуры ниже соответствует двум тактам плеера.
 Ноты (лады 3-й струны) — по табу Isaac Murguia (2015), ритм расставлен по моей оценке:
   такт 1: 7 7 9 9 | 10 10 12 12 | 10 10 9 9 | 10 · 9 ·
   такт 2: 9 9 10 10 | 9 9 10 10 | 9 9 10 · | 9 · · ·
@@ -1922,7 +1875,7 @@ E |------------------------------------------------|
 
 Советы:
 • Сначала выучите одну форму Dsus2 на 5-м ладу и сдвигайте её на 8-й и 12-й лад — это половина песни.
-• Шестнадцатые в риффе и куплете — только переменным штрихом (вниз-вверх), кисть свободна.
+• Восьмые в риффе и шестнадцатые в куплете — только переменным штрихом (вниз-вверх), кисть свободна.
 • Настройки звука — во вкладке «Звук»: без хоруса и длинного реверба песня звучит совсем иначе.
 • Аранжировка собрана по табу из открытого доступа без прослушивания записи: длины частей и темп сверяйте с записью (3:06) — в режиме игры можно синхронизироваться со своим файлом.`
   }
@@ -2067,21 +2020,16 @@ $('#songTabs').addEventListener('click', e => {
 });
 
 /* прослушивание боя (2 такта на первом аккорде песни) */
-let listenRaf = 0;
-$('#pane-strum').addEventListener('click', e => {
+let listenRaf = 0,listenToken=0;
+$('#pane-strum').addEventListener('click', async e => {
   const b = e.target.closest('[data-listen]'); if (!b) return;
   const idx = Number(b.dataset.listen), s = viewSong(curSong), st = s.strums[idx], p = parseChart(s.chart, s.bpb);
   const bpb = s.bpb, nb = patBars(st.pattern).length;
   // берём аккорды той части песни, где играется этот бой (или начало песни)
   const first = p.events.find(x => x.shape && x.strum === idx) || p.events.find(x => x.shape);
   const origin = first ? first.strumStart : 0, beats = bpb * Math.max(2, nb * (nb > 1 ? 1 : 2));
-  const c = ctx(), spb = 60 / s.bpm, t0 = c.currentTime + 0.1;
-  const chordAt = beat => { let e = null; for (const x of p.events) { if (x.start <= beat) e = x; else break; } return e && e.shape ? e.shape.f : CHORDS.Em[0]; };
-  for (let q = 0; q < beats * 4; q++) {
-    const rel = q / 4, sl = strumSlot(st.pattern, origin + rel, origin, bpb), t = t0 + rel * spb;
-    if (q % 4 === 0) click(t, rel % bpb === 0, 0.35);
-    if (sl && sl.exact) playSlot(sl.ch, chordAt(origin + rel), t, s.capo || 0);
-  }
+  const c=ctx(),spb=60/s.bpm,t0=await previewPattern(s,p,idx,origin,beats);
+  if(t0==null)return;
   const card = b.closest('.strum-card');
   cancelAnimationFrame(listenRaf);
   const step = () => {
@@ -2290,7 +2238,7 @@ DEFAULT_SONGS.forEach(d => {
   if (i >= 0 && d.easy && !songs[i].easy) songs[i].easy = clone(d.easy); // упрощённая версия — и для отредактированных песен
   if (i >= 0 && (songs[i].ver || 1) < d.ver) {
     const touched = songs[i].edited || parseChart(songs[i].chart, songs[i].bpb).lines.some(l => l.lyric);
-    if (!touched) songs[i] = Object.assign(clone(d), { offset: songs[i].offset });
+    if (!touched) songs[i] = Object.assign(clone(d), { offset: songs[i].offset || d.offset });
     else { songs[i].ver = d.ver; setTimeout(() => toast(`Для «${d.title}» есть обновлённая версия: ✎ → «Сбросить к исходной»`), 800); }
   }
 });
@@ -2446,6 +2394,7 @@ $('#omc').addEventListener('close', () => { clearInterval(OMC.timer); OMC.on = f
 /* ================= Навигация ================= */
 let view = 'songs';
 function show(v) {
+  if(v!=="song"){listenToken++;audition?.stop();}
   if (v !== "studio" && window.GuitarStudio) GuitarStudio.leave();
   if (v !== "course" && window.GuitarCourse) GuitarCourse.leave();
   document.body.classList.toggle("studio-open", v === "studio" || v === "course");
@@ -2718,6 +2667,40 @@ const P = {
 const bpmEff = () => P.song.bpm * (P.audio ? 1 : P.rate);
 const offset = () => Number(P.song.offset) || 0;
 
+let mixToken=0;
+function mixVolumes(){
+  if(!P.band)return;
+  for(const [k,g] of Object.entries(P.band.buses)){
+    const factor=k==='drums'?(P.drums?Number($('#pDrumVol').value)/85:0):Number(P.guitar);
+    g.gain.setTargetAtTime(P.mix.enabled[k]?P.mix.vol[k]/100*factor:0,ctx().currentTime,.01);
+  }
+}
+function startMix(){
+  P.band?.stop();P.band=GuitarStudio.engine(ctx(),P.mix,ctx().destination,P.samples);mixVolumes();
+}
+function loadMix(){
+  const v=$('#pMix').value;
+  lastStrumKey='';P.custom=v!=='';
+  P.mix=P.custom?clone(GuitarStudio.versions()[+v]):GuitarStudio.arrange(P.song,P.parsed,P.strumSel,isEasy(P.base));
+  P.mix.bpm=P.song.bpm;
+  $('#pStrumSel').disabled=P.custom;
+  $('#pLayers').innerHTML=P.mix.tracks.map((tr,i)=>'<label class="toggle"><input type="checkbox" data-gtr="'+i+'" '+(tr.on?'checked':'')+'> Гитара '+(i+1)+'</label>').join('');
+  P.ready=GuitarStudio.prepareGuitar(ctx(),P.mix);
+}
+function reloadMix(){
+  const was=P.playing||P.loading;pPause();loadMix();if(was)pPlay();
+}
+$('#pMix').onchange=reloadMix;
+$('#pLayers').onchange=e=>{
+  P.mix.tracks[+e.target.dataset.gtr].on=e.target.checked;if(P.playing)startMix();
+};
+$('#toStudio').onclick=()=>{
+  const s=viewSong(curSong),p=GuitarStudio.arrange(s,parseChart(s.chart,s.bpb),-1,isEasy(s));
+  try{
+    GuitarStudio.course.addProject(p);history.pushState({v:'studio'},'');show('studio');
+  }catch(e){toast(e.message);}
+};
+
 function openPlay() {
   const s = viewSong(curSong); if (!s) return;
   mStop();
@@ -2733,7 +2716,7 @@ function openPlay() {
     (s.strums || []).map((st, i) => `<option value="${i}">${i + 1}. ${esc(st.name)}</option>`).join('');
   P.drumStyle = -1;
   P.dtab = s.drumTab ? parseDrumTab(s.drumTab) : null; P.dPtr = 0;
-  const songDrums = P.dtab && P.dtab.hits.length ? 'партия из табулатуры' : (DRUM_STYLES[s.drumStyle || 0] || DRUM_STYLES[0]).name;
+  const songDrums = s.id==='witness'&&s.ver===3?'по разделам':P.dtab && P.dtab.hits.length ? 'партия из табулатуры' : (DRUM_STYLES[s.drumStyle || 0] || DRUM_STYLES[0]).name;
   $('#pDrumSel').innerHTML = `<option value="-1">По песне (${esc(songDrums)})</option>` +
     DRUM_STYLES.map((d, i) => `<option value="${i}">${esc(d.name)}</option>`).join('');
   $('#pRates').innerHTML = RATES.map(r => `<button data-r="${r}">${Math.round(r * 100)}%</button>`).join('');
@@ -2744,7 +2727,10 @@ function openPlay() {
   $('#play').hidden = false; $('#pSheet').hidden = true;
   document.body.style.overflow = 'hidden';
   history.pushState({ v: 'play' }, '');
-  ctx(); setTimeout(() => prewarm(s), 30);
+  listenToken++;audition?.stop();
+  if(!P.metronomeChosen){P.click=s.id!=='witness';$('#pClick').classList.toggle('on',P.click);}
+  $('#pMix').innerHTML='<option value="">По песне</option>'+GuitarStudio.versions().map((p,i)=>p.beats===s.bpb&&p.bars.length===Math.ceil(P.parsed.total/s.bpb)?'<option value="'+i+'">'+esc(p.title)+' · '+(i+1)+'</option>':'').join('');
+  loadMix();
   updateUI(0, true);
   cancelAnimationFrame(P.raf); pFrame();
 }
@@ -2754,7 +2740,7 @@ function closePlay(goBack = true) {
   $('#play').hidden = true; document.body.style.overflow = '';
   if (goBack && history.state && history.state.v === 'play') history.back();
 }
-function stopPlayIfRunning() { if (P.playing) pPause(); }
+function stopPlayIfRunning() { if (P.playing||P.loading) pPause(); }
 $('#playBtn').onclick = openPlay;
 $('#pClose').onclick = () => closePlay(true);
 
@@ -2783,8 +2769,13 @@ async function lockWake(on) {
     if (!on && P.wake) { P.wake.release(); P.wake = null; }
   } catch (e) {}
 }
-function pPlay() {
-  const c = ctx();
+async function pPlay() {
+  const c=ctx(),token=++mixToken;
+  P.loading=true;$('#pPlay').textContent='…';
+  const samples=await P.ready;
+  if(token!==mixToken)return;
+  P.loading=false;P.samples=samples;
+  startMix();
   if (P.audio) {
     P.audio.playbackRate = P.rate;
     P.audio.play().catch(() => toast('Не удалось воспроизвести файл'));
@@ -2805,6 +2796,8 @@ function pPlay() {
   lockWake(true);
 }
 function pPause() {
+  mixToken++;P.loading=false;$('#pPlay').textContent='▶';
+  P.band?.stop();P.band=null;
   if (!P.playing) return;
   P.pausedPos = Math.max(0, pPos());
   P.playing = false;
@@ -2814,8 +2807,9 @@ function pPause() {
   $('#pPlay').textContent = '▶';
   lockWake(false);
 }
-function pToggle() { P.playing ? pPause() : pPlay(); }
+function pToggle() { P.playing||P.loading ? pPause() : pPlay(); }
 function pSeek(beat) {
+  if(P.playing)startMix();
   beat = clamp(beat, 0, P.parsed.total);
   muteGuitar();
   if (P.audio) {
@@ -2844,7 +2838,7 @@ function tickTime(k) {
   }
   return P.t0 + beat * 60 / bpmEff();
 }
-const useDrumTab = () => P.dtab && P.dtab.hits.length && P.drumStyle < 0;
+const useDrumTab = () => !P.custom && P.dtab && P.dtab.hits.length && P.drumStyle < 0;
 // начало текущего такта: после такта 2/4 сетка сдвигается — берём точку отсчёта части ({strum}/{section})
 function barOrigin(beat) { const e = P.parsed.events[evIndexAt(beat)]; return e ? mod(e.strumStart, P.song.bpb) : 0; }
 function drumSeek(beat) {
@@ -2857,15 +2851,6 @@ function pSchedule() {
   if (!P.playing) return;
   if (P.audio && P.audio.paused) return;
   const now = actx.currentTime, bpb = P.song.bpb;
-  if (useDrumTab()) {
-    const h = P.dtab.hits;
-    while (P.dPtr < h.length) {
-      const x = h[P.dPtr], t = tickTime(x.beat * 4);
-      if (t > now + 0.12) break;
-      P.dPtr++;
-      if (t >= now - 0.03 && P.drums && x.beat < P.parsed.total + 4) drumHit(x.kind, t, x.vel);
-    }
-  }
   for (let guard = 0; guard < 64; guard++) {
     const k = P.lastTick + 1, t = tickTime(k);
     if (t > now + 0.12) break;
@@ -2875,13 +2860,8 @@ function pSchedule() {
     if (beat < 0) { if (isBeat && !P.audio) click(t, mod(beat, bpb) === 0, 0.9); continue; }
     if (beat >= P.parsed.total) continue;
     if (P.click && isBeat) click(t, mod(beat - barOrigin(beat), bpb) === 0, 0.6);
-    if (P.drums && !useDrumTab()) drumTick(k - Math.round(barOrigin(beat) * 4), t, bpb, P.drumStyle >= 0 ? P.drumStyle : (P.song.drumStyle || 0));
-    if (P.guitar) {
-      const ev = P.parsed.events[evIndexAt(beat)];
-      if (!ev || !ev.shape) continue;
-      const sl = strumSlot(patternFor(ev), beat, ev.strumStart, bpb);
-      if (sl && sl.exact) playSlot(sl.ch, ev.shape.f, t, P.song.capo || 0);
-    }
+    if(P.drums&&P.drumStyle>=0)drumTick(k-Math.round(barOrigin(beat)*4),t,bpb,P.drumStyle);
+    for(let sub=0;sub<2;sub++)P.band?.tick(k*2+sub,t+sub*60/bpmEff()/8/(P.audio?P.audio.playbackRate:1),P.guitar,P.drums&&P.drumStyle<0,P.guitar);
   }
 }
 function pFrame() {
@@ -2942,6 +2922,21 @@ function updateUI(pos, force) {
 }
 function plural(n, a, b, c) { const m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? a : m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20) ? b : c; }
 function renderStrumBar(e, pos) {
+  if(P.mix&&(P.custom||P.song.id==='witness'&&P.strumSel<0)){
+    const len=P.song.bpb*8,index=Math.max(0,Math.floor(pos/P.song.bpb)),b=P.mix.bars[index];if(!b)return;
+    const id='mix-'+index;
+    if(lastStrumKey!==id){
+      $('#pStrum').innerHTML=[b,...b.parts||[]].map((a,i)=>{
+        const step=a.guitar.some((v,j)=>v!=='-'&&j%2)?1:a.guitar.some((v,j)=>v!=='-'&&j%4)?2:4;
+        const cells=a.guitar.filter((_,j)=>j%step===0);
+        return '<div class="legend">Гитара '+(i+1)+' · '+esc(GuitarStudio.SOUNDS[a.tone||P.mix.tracks[i].tone].name)+'</div><div class="strum" style="grid-template-columns:repeat('+cells.length+',minmax(24px,1fr));overflow:auto">'+cells.map((v,j)=>'<div class="s" data-t="'+(j*step)+'" data-step="'+step+'"><span class="g p" style="font-size:12px">'+esc(({D:'↓',U:'↑',d:'⇣',u:'⇡',B:'Б',x:'×','-':'·'})[v]||v)+'</span></div>').join('')+'</div>';
+      }).join('');
+      lastStrumKey=id;
+    }
+    const tick=Math.floor(pos*8)%len;
+    $$('#pStrum [data-t]').forEach(x=>x.classList.toggle('on',pos>=0&&tick>=+x.dataset.t&&tick<+x.dataset.t + +x.dataset.step));
+    return;
+  }
   const pat = patternFor(e), key = pat + '|' + P.song.bpb;
   if (key !== lastStrumKey) { $('#pStrum').innerHTML = strumHTML(pat, P.song.bpb); lastStrumKey = key; }
   const sl = pos < 0 ? null : strumSlot(pat, pos, e ? e.strumStart : 0, P.song.bpb);
@@ -2975,16 +2970,16 @@ function renderKaraoke(li, force) {
 }
 $('#pPlay').onclick = pToggle;
 $('#pRestart').onclick = () => { const was = P.playing; pPause(); P.pausedPos = 0; if (P.audio) P.audio.currentTime = 0; updateUI(pPos(), true); if (was) pPlay(); };
-$('#pClick').onclick = e => { P.click = !P.click; e.currentTarget.classList.toggle('on', P.click); };
+$('#pClick').onclick = e => { P.metronomeChosen=true;P.click = !P.click; e.currentTarget.classList.toggle('on', P.click); };
 $('#pDrums').classList.toggle('on', P.drums);
-$('#pDrums').onclick = e => { P.drums = !P.drums; store.set('ga.drums', P.drums); e.currentTarget.classList.toggle('on', P.drums); };
+$('#pDrums').onclick = e => { P.drums = !P.drums; store.set('ga.drums', P.drums); e.currentTarget.classList.toggle('on', P.drums);mixVolumes(); };
 $('#pDrumSel').onchange = e => { P.drumStyle = +e.target.value; };
 $('#pDrumVol').value = Math.round(store.get('ga.drumVol', 0.85) * 100);
-$('#pDrumVol').oninput = e => { const v = e.target.value / 100; store.set('ga.drumVol', v); if (drumBus) drumBus.gain.value = v; };
-$('#pGuitar').onclick = e => { P.guitar = !P.guitar; e.currentTarget.classList.toggle('on', P.guitar); if (!P.guitar) muteGuitar(); };
+$('#pDrumVol').oninput = e => { const v = e.target.value / 100; store.set('ga.drumVol', v); if (drumBus) drumBus.gain.value = v;mixVolumes(); };
+$('#pGuitar').onclick = e => { P.guitar = !P.guitar; e.currentTarget.classList.toggle('on', P.guitar); mixVolumes();if (!P.guitar) muteGuitar(); };
 $('#pRate').onclick = () => { const i = RATES.indexOf(P.rate); setRate(RATES[(i + 1) % RATES.length]); };
 $('#pRates').addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (b) setRate(+b.dataset.r); });
-$('#pStrumSel').onchange = e => { P.strumSel = +e.target.value; };
+$('#pStrumSel').onchange = e => { P.strumSel = +e.target.value;reloadMix(); };
 $('#pSetBtn').onclick = () => $('#pSheet').hidden = !$('#pSheet').hidden;
 $('#pSheetClose').onclick = () => $('#pSheet').hidden = true;
 const seekEl = $('#pSeek');
@@ -3012,11 +3007,11 @@ $('#pFile').onchange = e => {
   a.preservesPitch = true; a.mozPreservesPitch = true; a.webkitPreservesPitch = true;
   a.playbackRate = P.rate;
   a.addEventListener('ended', () => { pPause(); });
-  a.addEventListener('pause', () => { if (P.playing) pPause(); });
+  a.addEventListener('pause', () => { if (P.playing||P.loading) pPause(); });
   P.audio = a;
   $('#pSyncCtl').hidden = false; $('#pCountIn').disabled = true;
   if (P.guitar) $('#pGuitar').click();
-  if (P.click) $('#pClick').click();
+  if(P.click){P.click=false;$('#pClick').classList.remove('on');}
   if (P.drums) $('#pDrums').click();
   $('#pOffset').value = offset().toFixed(2);
   toast('Запись загружена. Нажмите ▶, а затем «Начало здесь» на первом аккорде');
@@ -3062,7 +3057,7 @@ mSetBpm(M.bpm); mDots();
 renderSongList();
 history.replaceState({ v: 'songs' }, '');
 </script>
-<script src="studio.js?v=17"></script>
-<script src="course.js?v=12"></script>
+<script src="studio.js?v=18"></script>
+<script src="course.js?v=18"></script>
 </body>
 </html>

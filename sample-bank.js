@@ -21,9 +21,16 @@
     let peak=0;
     for(let c=0;c<chans;c++){const x=decoded.getChannelData(c);for(let i=0;i<Math.min(limit,rate*.7);i++)peak=Math.max(peak,Math.abs(x[i]));}
     if(peak<1e-5)throw Error('Empty guitar sample');
-    const gain=Math.min(18,.75/peak),b=ac.createBuffer(chans,limit,rate);
-    for(let c=0;c<chans;c++){const x=decoded.getChannelData(c),y=b.getChannelData(c);for(let i=0;i<limit;i++){
-      const fade=Math.min(1,i/(rate*.0015),(limit-i)/(rate*.075));y[i]=Math.max(-1,Math.min(1,x[i]*gain*fade));
+    // Retain the pick transient, but align quiet lead-ins before scheduling a stroke.
+    let start=Math.floor(rate*.065);
+    for(let c=0;c<chans;c++){
+      const data=decoded.getChannelData(c);
+      for(let j=0;j<start;j++)if(Math.abs(data[j])>peak*.042){start=j;break;}
+    }
+    start=Math.max(0,Math.min(limit-1,start-Math.ceil(rate*.002)));
+    const gain=Math.min(18,.75/peak),b=ac.createBuffer(chans,limit-start,rate);
+    for(let c=0;c<chans;c++){const x=decoded.getChannelData(c),y=b.getChannelData(c);for(let i=0;i<b.length;i++){
+      const fade=Math.min(1,i/(rate*.0015),(b.length-i)/(rate*.075));y[i]=Math.max(-1,Math.min(1,x[i+start]*gain*fade));
     }}
     return b;
   }

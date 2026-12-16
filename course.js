@@ -86,7 +86,7 @@
   const audioBtn=(label,kind)=>htmlBtn('▶ '+label,'listen','primary',`data-example="${kind}"`);
   // Standard studio projects are built from the draft, so transfer is lossless.
   function makeSong(d,kind='full'){
-    const p=studio.newProject(d.title.trim()||'Моя первая песня');p.key=d.key;p.mode=d.mode;p.bpm=d.bpm;p.tone=d.tone;
+    const p=studio.newProject(d.title.trim()||'Моя первая песня');p.key=d.key;p.mode=d.mode;p.bpm=d.bpm;p.tracks[0].tone=p.tone=d.tone;
     p.vol={guitar:d.guitarVol,drums:d.drumVol,bass:d.bassVol};
     p.enabled={guitar:kind!=='drumsOnly',drums:['full','verse','band','drumsOnly'].includes(kind),bass:d.bass&&['full','verse','band'].includes(kind)};
     const mapped=studio.scale(d.key,d.mode);
@@ -111,7 +111,7 @@
   }
   function singleChord(key,mode,index=0){
     const p=studio.newProject('Пример'),c=studio.scale(key,mode)[index].c;
-    p.key=key;p.mode=mode;p.bpm=100;p.tone=draft.tone;p.enabled.drums=false;p.enabled.bass=false;
+    p.key=key;p.mode=mode;p.bpm=100;p.tracks[0].tone=p.tone=draft.tone;p.enabled.drums=false;p.enabled.bass=false;
     p.bars=[studio.defaultBar(4,c)];p.bars[0].guitar.fill('-');p.bars[0].guitar[0]='D';return p;
   }
   function stopListening(){playToken++;studio.stop();playing=false;playName='';playOffset=0;audioUI(0,-1);}
