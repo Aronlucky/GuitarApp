@@ -63,3 +63,21 @@ for(let i=-32;i<193;i+=.25)assert.ok(Math.abs(timeline.ticks(timeline.seconds(i)
 assert.equal(sanitize({...timed,ring:undefined}).ring,75);
 assert.equal(sanitize({...timed,ring:321}).ring,100);
 console.log('PASS: tempo map, seeks, loops, count-in and resonance persistence');
+
+const {sections,tabHTML}=sandbox.window.GuitarStudio;
+const duet=newProject();
+duet.tracks.push({...duet.tracks[0]});
+duet.bars=Array.from({length:10},(_,i)=>({
+  section:i===0?'Intro':i===8?' Verse ':undefined,
+  guitar:['1:12'],parts:[{guitar:['6:0','2:10']}]
+}));
+const score=sanitize(JSON.parse(JSON.stringify(duet)));
+assert.deepEqual(JSON.parse(JSON.stringify(sections(score))),[
+  {name:'Intro',start:0,end:8},{name:'Verse',start:8,end:10}
+]);
+assert.match(tabHTML(score,0,0),/<em>12<\/em>/);
+assert.doesNotMatch(tabHTML(score,0,1),/<em>12<\/em>/);
+assert.match(tabHTML(score,0,1),/<em>0<\/em>/);
+assert.match(tabHTML(score,0,1),/data-gt="1"/);
+assert.equal(sections(newProject()).length,1);
+console.log('PASS: section markers and independent six-string tabs');

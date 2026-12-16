@@ -125,6 +125,7 @@
     }
     q.bars=p.bars.map(b=>{
       const bar=cleanPart(b);
+      if(typeof b?.section==='string'&&b.section.trim())bar.section=b.section.trim().slice(0,60);
       if(Number.isFinite(b?.stretch)&&b.stretch>=.85&&b.stretch<=1.15)bar.stretch=b.stretch;
       if(Number.isInteger(b?.bassNote)&&b.bassNote>=-1&&b.bassNote<=11)bar.bassNote=b.bassNote;
       bar.parts=q.tracks.slice(1).map((_,i)=>{const {drums,...a}=cleanPart(b?.parts?.[i]);return a;});
@@ -168,10 +169,12 @@
   function setChord(c){mutate(()=>{const b=bar();b.chords=b.chords.filter(x=>x.at!==picked);b.chords.push({at:picked,c:copy(c)});b.chords.sort((a,b)=>a.at-b.at);});if(c)preview(c);}
   function addBar(c){
     if(current.bars.length>=MAX){toast('Максимум 256 тактов');return;}
-    mutate(()=>{const next=copy(whole());part(next).chords=[{at:0,c:c===undefined?copy(atChord(bar(),0)):copy(c)}];current.bars.splice(selected+1,0,next);selected++;picked=0;});
+    mutate(()=>{const next=copy(whole());delete next.section;part(next).chords=[{at:0,c:c===undefined?copy(atChord(bar(),0)):copy(c)}];current.bars.splice(selected+1,0,next);selected++;picked=0;});
   }
-  function duplicateBar(){if(current.bars.length>=MAX)return;mutate(()=>{current.bars.splice(selected+1,0,copy(whole()));selected++;picked=0;});}
-  function moveBar(d){const j=selected+d;if(j<0||j>=current.bars.length)return;mutate(()=>{[current.bars[selected],current.bars[j]]=[current.bars[j],current.bars[selected]];selected=j;});}
+  function duplicateBar(){if(current.bars.length>=MAX)return;mutate(()=>{const next=copy(whole());delete next.section;current.bars.splice(selected+1,0,next);selected++;picked=0;});}
+  function moveBar(d){const j=selected+d;if(j<0||j>=current.bars.length)return;mutate(()=>{const a=whole(),b=current.bars[j];
+    [a.section,b.section]=[b.section,a.section];
+    [current.bars[selected],current.bars[j]]=[b,a];selected=j;});}
   function changeMeter(n){if(n===current.beats)return;mutate(()=>{current.beats=n;const len=n*8;for(const main of current.bars){for(const b of [main,...main.parts||[]]){b.chords=b.chords.filter(x=>x.at<len);b.guitar=Array.from({length:len},(_,i)=>b.guitar[i]||'-');}const b=main;for(const [k] of DRUMS)b.drums[k]=Array.from({length:len},(_,i)=>b.drums[k][i]||0);}});}
   function guitarPreset(p){
     mutate(()=>{const b=bar(),len=current.beats*8;b.guitar=Array(len).fill('-');
@@ -197,11 +200,63 @@
   function option(v,txt,sel){return `<option value="${esc(v)}" ${String(v)===String(sel)?'selected':''}>${esc(txt)}</option>`;}
   const btn=(action,txt,extra='')=>`<button type="button" class="st-btn ${extra}" data-act="${action}">${txt}</button>`;
   const countLabel=t=>t%8===0?String(1+Math.floor(t/8)):t%8===4?'&':t%8===2?'e':t%8===6?'a':'·';
+  // Section markers live on the first bar. Pages are only a navigation aid.
+  function sections(p){
+    const groups=[];
+    p.bars.forEach((b,i)=>{
+      if(!i||b.section)groups.push({start:i,name:b.section||'Без названия'});
+      groups.at(-1).end=i+1;
+    });
+    return groups;
+  }
+  function sectionOptions(groups,start){
+    return groups.map(g=>option(g.start,g.name+' · '+(g.start+1)+'–'+g.end,start)).join('');
+  }
+  function highlightTab(el,tick){
+    const cols=el.querySelectorAll('[data-gt]');
+    cols.forEach((col,i)=>{
+      const on=tick>=+col.dataset.gt&&(!cols[i+1]||tick<+cols[i+1].dataset.gt);
+      if(on&&!col.classList.contains('gt-on')){
+        const wrap=col.closest('.gt-wrap');
+        if(wrap.scrollWidth>wrap.clientWidth)wrap.scrollLeft=col.offsetLeft-wrap.clientWidth/2;
+      }
+      col.classList.toggle('gt-on',on);
+    });
+  }
+  function tabHTML(p,index,track){
+    const b=part(p.bars[index],track),stride=[4,2,1].find(n=>b.guitar.every((v,i)=>v==='-'||!(i%n)));
+    const columns=b.guitar.flatMap((v,i)=>{
+      if(i%stride)return [];
+      const notes=Array(6).fill('');
+      for(const {s,m} of guitarNotes(atChord(b,i),v))notes[5-s]=v==='x'?'×':m-OPEN_MIDI[s];
+      const arrow=({D:'↓',U:'↑',d:'⇣',u:'⇡',x:'×'})[v];
+      return ['<span class="gt-col'+(i%8?'':' beat')+'" data-gt="'+i+'"><b>'+(arrow||countLabel(i))+'</b>'+
+        notes.map(f=>'<i><em>'+f+'</em></i>').join('')+'</span>'];
+    });
+    return '<div class="gt-wrap"><div class="gt-staff"><span class="gt-col gt-keys"><b>№</b>'+
+      ['e','B','G','D','A','E'].map(n=>'<i>'+n+'</i>').join('')+'</span>'+columns.join('')+'</div></div>';
+  }
   function timelineHTML(){
-    return current.bars.map((main,i)=>{const b=part(main);
+    const groups=sections(current),g=groups.find(x=>selected<x.end);
+    const start=g.start+8*Math.floor((selected-g.start)/8),end=Math.min(start+8,g.end);
+    const prev=start>g.start?start-8:start-1;
+    return `<div class="st-map" aria-label="Части песни">${groups.map(x=>`<button data-jump="${x.start}" aria-pressed="${x===g}" title="${esc(x.name)}"><strong>${esc(x.name)}</strong><small>${x.start+1}–${x.end}</small></button>`).join('')}</div>
+      <div class="st-row st-nav">
+        <select id="st-section" aria-label="Часть песни">${sectionOptions(groups,g.start)}</select>
+        <button class="st-btn" data-jump="${prev}" aria-label="Предыдущие такты" ${start?'':'disabled'}>‹</button>
+        <b>${start+1}–${end}</b>
+        <button class="st-btn" data-jump="${end}" aria-label="Следующие такты" ${end===current.bars.length?'disabled':''}>›</button>
+        <button id="st-live" class="st-btn" hidden></button>
+        <label>Такт <input id="st-go" type="number" min="1" max="${current.bars.length}" value="${selected+1}"></label>
+        ${btn('rename','Переименовать')}${selected!==g.start?btn('split','＋ Часть отсюда'):''}${g.start?btn('merge','Объединить с предыдущей'):''}
+      </div>
+      <div class="st-bars">`+current.bars.slice(start,end).map((main,k)=>{const b=part(main),i=start+k;
       const segments=b.chords.map((x,j)=>`<span style="flex:${(b.chords[j+1]?.at??current.beats*8)-x.at}" title="${esc(label(x.c))}">${esc(label(x.c))}</span>`).join('');
       return `<button class="st-bar ${i===selected?'selected':''}" data-bar="${i}" aria-pressed="${i===selected}" aria-label="Такт ${i+1}: ${esc(b.chords.map(x=>label(x.c)).join(', '))}"><span class="st-bar-top"><b>Такт ${i+1}</b><span>${b.tone?SOUNDS[b.tone].name.split(' · ').pop():b.chords.length+' акк.'}</span></span><span class="st-bar-segments">${segments}</span><span class="st-bar-rhythm" aria-hidden="true">${b.guitar.map((v,j)=>j%2===0||v!=='-'?`<i class="${v!=='-'?'hit':''}"></i>`:'').join('')}</span></button>`;
-    }).join('')+`<button class="st-addbar" data-act="add"><strong>+</strong>Такт</button>`;
+    }).join('')+`</div><div class="st-row st-nav">
+      ${btn('add','＋ Такт после '+(selected+1))}
+      <select id="st-tab-lane" aria-label="Гитара для табов">${current.tracks.map((tr,i)=>option(i,'Гитара '+(i+1)+' · '+SOUNDS[toneAt(current,whole(),i)].name,lane)).join('')}</select>
+      <b>Табы · такт ${selected+1}</b></div>${tabHTML(current,selected,lane)}`;
   }
   function paletteHTML(){
     const list=palette==='all'?NOTES.flatMap((n,i)=>Object.keys(QUAL).map(k=>({c:chord(i,k),degree:''}))).filter(x=>x.c.root===Number($s('#st-chromatic')?.value??current.key)):scaleChords(current.key,current.mode,palette==='sevenths');
@@ -226,7 +281,7 @@
   let chromatic=0;
   function render(){
     const tr=current.tracks[lane];
-    const oldScroll=$s('.st-bars')?.scrollLeft||0, gridScroll=$s('.st-scroll')?.scrollLeft||0;
+    const gridScroll=$s('.st-scroll')?.scrollLeft||0;
     const b=bar(),c=atChord(b,picked),shape=frets(c),total=clock(current).total;
     root.innerHTML=`
       <div class="st-hero"><div><div class="st-kicker">Guitar Studio</div><h2>Студия песен</h2><div class="muted">Соберите гармонию, придумайте ритм и услышите свою идею.</div></div><div class="st-row">${btn('new','＋ Новый проект')}${btn('import','Импорт JSON')}${btn('export','Экспорт JSON')}${btn('wav','↓ WAV')}</div><input type="file" id="st-import" accept=".json,application/json" class="st-file-input"></div>
@@ -242,7 +297,7 @@
         <div class="st-transport"><button class="st-btn primary st-play" data-act="play" id="st-play">${transport.running?'Ⅱ Пауза':'▶ Играть'}</button>${btn('stop','■ Стоп')}${btn('from','▶ С такта')}${btn('loop','↻ Цикл',looping?'selected':'')}${btn('undo','↶ Отмена')}${btn('redo','↷ Повтор')}<span class="st-time" id="st-time">0:00 / ${fmtTime(total)}</span><span class="st-save-status" id="st-status">${storageOK?'● Сохранено на устройстве':'Ошибка сохранения'}</span></div>
         <div class="st-progress" role="progressbar" aria-label="Позиция воспроизведения" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="st-progress"></i></div>
       </div>
-      <div class="st-panel st-timeline"><div class="st-head"><div><h3>1 · Таймлайн</h3><div class="st-small">${current.bars.length} такт(ов) · ${fmtTime(total)} · выберите такт для редактирования</div></div><div class="st-row">${btn('duplicate','Дублировать')}${btn('left','←')}${btn('right','→')}${btn('delete','Удалить такт','danger')}</div></div><div class="st-bars">${timelineHTML()}</div></div>
+      <div class="st-panel st-timeline"><div class="st-head"><div><h3>1 · Таймлайн</h3><div class="st-small">${current.bars.length} такт(ов) · ${fmtTime(total)} · выберите такт для редактирования</div></div><div class="st-row">${btn('duplicate','Дублировать')}${btn('left','←')}${btn('right','→')}${btn('delete','Удалить такт','danger')}</div></div>${timelineHTML()}</div>
       <div class="st-grid-layout">
         <div class="st-stack">
           <div class="st-panel"><div class="st-head"><div><h3>2 · Гармония</h3><div class="st-small">Аккорды по ступеням тональности</div></div></div>
@@ -278,7 +333,9 @@
         </div>
       </div>`;
     $s('#st-chords').innerHTML=paletteHTML();
-    $s('.st-bars').scrollLeft=oldScroll;$s('.st-scroll').scrollLeft=gridScroll;
+    const map=$s('.st-map'),active=map.querySelector('[aria-pressed=true]');
+    map.scrollLeft=active.offsetLeft-(map.clientWidth-active.offsetWidth)/2;
+    $s('.st-scroll').scrollLeft=gridScroll;
     $s('[data-act=undo]').disabled=!undo.length;$s('[data-act=redo]').disabled=!redo.length;
     $s('[data-act=left]').disabled=selected===0;$s('[data-act=right]').disabled=selected===current.bars.length-1;
     $s('[data-act=delete]').disabled=current.bars.length===1;
@@ -603,7 +660,13 @@
     const v=bound(t.cursor/len,0,1),barIndex=Math.min(current.bars.length-1,Math.floor(t.cursor/(current.beats*8))),tick=Math.floor(t.cursor%(current.beats*8)/step())*step();
     $s('#st-time').textContent=fmtTime(timeline.seconds(t.cursor))+' / '+fmtTime(timeline.total);$s('#st-progress').style.width=(v*100)+'%';$s('.st-progress').setAttribute('aria-valuenow',Math.round(v*100));
     $s('#st-play').textContent=t.loading?'… Загрузка звука':t.running?'Ⅱ Пауза':'▶ Играть';
+    const live=$s('#st-live');
+    live.hidden=!t.running;
+    if(live.dataset.jump!==String(barIndex)){
+      live.dataset.jump=barIndex;live.textContent='▶ К такту '+(barIndex+1);
+    }
     all('[data-bar]').forEach(e=>e.classList.toggle('playing',t.running&&Number(e.dataset.bar)===barIndex));
+    highlightTab(root,t.running&&barIndex===selected?t.cursor%(current.beats*8):-1);
     all('[data-cell]').forEach(e=>e.classList.toggle('playing',t.running&&barIndex===selected&&Number(e.dataset.tick)===tick));
   }
   function stop(reset=true){
@@ -655,8 +718,12 @@
       download(data,p.title.replace(/[<>:"/\\|?*]/g,'_')+'.wav','audio/wav');toast('WAV готов');
     }catch(e){toast('Не удалось экспортировать WAV: '+e.message);}finally{exporting=false;}
   }
+  root.addEventListener('keydown',e=>{
+    if(e.target.id==='st-go'&&e.key==='Enter')e.target.blur();
+  });
   root.addEventListener('click',e=>{
     const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.jump!==undefined){chooseBar(+b.dataset.jump);return;}
     if(b.dataset.lane!==undefined){lane=+b.dataset.lane;ensureResolution();render();return;}
     if(b.dataset.bar!==undefined){chooseBar(+b.dataset.bar);return;}
     if(b.dataset.palette){palette=b.dataset.palette;chromatic=current.key;render();return;}
@@ -684,11 +751,22 @@
     else if(a==='wav')exportWav();
     else if(a==='undo')restore(undo,redo);
     else if(a==='redo')restore(redo,undo);
+    else if(['rename','split','merge'].includes(a)){
+      const g=sections(current).find(x=>selected<x.end);
+      if(a==='merge')mutate(()=>delete current.bars[g.start].section);
+      else{
+        const i=a==='split'?selected:g.start;
+        const name=prompt('Название части с такта '+(i+1),a==='split'?'Куплет':g.name)?.trim();
+        if(name)mutate(()=>current.bars[i].section=name.slice(0,60));
+      }
+    }
     else if(a==='add')addBar();
     else if(a==='duplicate')duplicateBar();
     else if(a==='left')moveBar(-1);
     else if(a==='right')moveBar(1);
-    else if(a==='delete'&&current.bars.length>1)mutate(()=>{current.bars.splice(selected,1);picked=0;});
+    else if(a==='delete'&&current.bars.length>1)mutate(()=>{const next=current.bars[selected+1];
+      if(whole().section&&next&&!next.section)next.section=whole().section;
+      current.bars.splice(selected,1);picked=0;});
     else if(a==='preview')preview(atChord(bar(),picked));
     else if(a==='appendchord')addBar(atChord(bar(),picked));
     else if(a==='rest')setChord(null);
@@ -699,6 +777,9 @@
   root.addEventListener('change',async e=>{
     const el=e.target,v=el.value;
     if(el.id==='st-title'){const title=v.trim().slice(0,100)||'Без названия';if(title!==current.title){undo.push(copy(current));if(undo.length>40)undo.shift();redo=[];current.title=title;$s('#st-project').selectedOptions[0].textContent=title;$s('[data-act=undo]').disabled=false;$s('[data-act=redo]').disabled=true;}el.value=title;persist();}
+    else if(el.id==='st-section')chooseBar(+v);
+    else if(el.id==='st-go')chooseBar(bound(Math.round(+v||1),1,current.bars.length)-1);
+    else if(el.id==='st-tab-lane'){lane=+v;ensureResolution();render();}
     else if(el.id==='st-project'){const p=projects.find(p=>p.id===v);if(p)switchProject(p);}
     else if(el.id==='st-bpm')mutate(()=>current.bpm=bound(Math.round(+v||100),30,260));
     else if(el.id==='st-meter')changeMeter(+v);
@@ -777,10 +858,17 @@
       if(!easy){p.tracks[0].pan=-63;p.tracks.push({...trackInfo('hall'),level:73,pan:64});}
     }
     const tab=song.drumTab?parseDrumTab(song.drumTab):null;
+    const markers=new Map();
+    for(const sec of parsed.sections||[]){
+      const line=sec.lines.find(x=>x.end>x.start);
+      if(line&&sec.name)markers.set(Math.ceil(line.start/song.bpb),sec.name.slice(0,60));
+    }
     let pos=0;
     for(let n=0;n<Math.ceil(parsed.total/song.bpb);n++){
+
       const b=defaultBar(p.beats,null);b.chords=[];b.guitar.fill('-');b.parts=[];
       for(const row of Object.values(b.drums))row.fill(0);
+      if(markers.has(n))b.section=markers.get(n);
       p.bars.push(b);
       for(let j=0;j<len;j++){
         const beat=n*p.beats+j/8;
@@ -900,7 +988,7 @@
     }
   }
   window.GuitarStudio={
-    engine,prepareGuitar,arrange,makeKit,SOUNDS,clock,
+    engine,prepareGuitar,arrange,makeKit,SOUNDS,clock,sections,sectionOptions,tabHTML,highlightTab,
     versions:()=>projects,
 
     open(){if(!initialized){initialized=true;ensureResolution();}render();},
