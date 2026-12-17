@@ -174,3 +174,12 @@
  .ml-transport button[data-do=undo]::before{content:'↶';font-size:16px}
  .ml-transport button[data-do=redo]::before{content:'↷';font-size:16px}
 }
+
+#st-transfer{width:min(450px,94vw);margin:auto;color:var(--text);max-height:88vh;overflow:auto}
+#st-transfer[open]{display:grid;gap:14px}
+#st-transfer::backdrop{background:#12172188}
+#cp-info{font-size:14px;line-height:1.55}
+.ml-pages{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap;font-size:13px}
+.ml-pages select{padding:7px;background:var(--surface2);color:var(--text);border:1px solid var(--line);border-radius:8px}
+.ml-pages output{margin-left:auto;color:var(--muted)}
+.ml-bars{row-gap:6px}

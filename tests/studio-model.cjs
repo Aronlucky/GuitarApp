@@ -6,7 +6,7 @@ const path = require('node:path');
 const base = path.join(__dirname,'..');
 const src = fs.readFileSync(path.join(base,'studio.js'),'utf8').replace(
   'window.GuitarStudio={',
-  'window.__test={moveChord,scaleChords,frets,INTERVALS,SCALES,chord,pc,sanitize,newProject,atChord};window.GuitarStudio={'
+  'window.__test={transferChords,moveChord,scaleChords,frets,INTERVALS,SCALES,chord,pc,sanitize,newProject,atChord};window.GuitarStudio={'
 );
 const html=fs.readFileSync(path.join(base,'index.html'),'utf8');
 const chordDefinitions=html.match(/const CHORDS = \{[\s\S]*?\n\};/)[0];
@@ -91,3 +91,14 @@ sandbox.window.__test.moveChord(sequence,0,slots[1],slots[3]);
 assert.deepEqual(slots.map(x=>x.c),['A',null,'C','B']);
 assert.deepEqual(slots.map(x=>x.at),[0,8,0,16]);
 console.log('PASS: chord movement across bars, pauses and timing');
+
+const {transferChords}=sandbox.window.__test;
+const backing={beats:4,bars:[{parts:[{chords:[{at:0,c:{name:'A'}},{at:16,c:null}]}]}]};
+const changes=transferChords(backing,1,0,1,3)[0];
+assert.equal(changes[1].at,12);
+assert.equal(changes[1].c,null);
+changes[0].c.name='B';
+assert.equal(backing.bars[0].parts[0].chords[0].c.name,'A');
+backing.bars[0].parts[0].chords[1].at=1;
+assert.throws(()=>transferChords(backing,1,0,1,1));
+console.log('PASS: independent chord copies, meter conversion and collision protection');

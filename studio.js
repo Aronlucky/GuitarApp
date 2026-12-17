@@ -194,6 +194,83 @@
     for(let i=0;i<current.beats;i++){if(p==='drive'||i%2===0)b.drums.k[i*8]=1;if(i%2===1)b.drums.s[i*8]=2;}
     if(p==='rock'&&len>=24)b.drums.k[20]=1;
   });}
+  const removed=[];
+  function removeProject(){
+    if(!confirm('Удалить проект «'+current.title+'»? Его можно восстановить до перезагрузки страницы.'))return;
+    const index=projects.indexOf(current);
+    removed.push({index,project:current});
+    projects.splice(index,1);
+    if(!projects.length)projects.push(newProject());
+    switchProject(projects[Math.min(index,projects.length-1)]);
+    if(!storageOK)toast('Не удалось сохранить удаление на устройстве');
+  }
+  function restoreProject(){
+    const entry=removed.pop();if(!entry)return;
+    projects.splice(entry.index,0,entry.project);switchProject(entry.project);
+  }
+  function transferChords(source,track,start,end,beats){
+    return source.bars.slice(start,end).map(b=>{
+      const chords=copy(part(b,track).chords);
+      let prev=-1;
+      for(const x of chords){
+        x.at=Math.round(x.at*beats/source.beats);
+        if(x.at<=prev||x.at>=beats*TICKS)throw Error('Смены аккордов слишком близки. Выберите такой же размер такта, как в исходном проекте.');
+        prev=x.at;
+      }
+      return chords;
+    });
+  }
+  function showTransfer(){
+    const dialog=$s('#st-transfer'),source=$s('#cp-source'),track=$s('#cp-track');
+    const first=$s('#cp-first'),last=$s('#cp-last'),dest=$s('#cp-dest'),apply=$s('[data-act=applycopy]');
+    source.innerHTML=projects.map((p,i)=>p===current?'':option(i,(i+1)+' · '+p.title+' · '+p.bars.length+' т.',-1)).join('');
+    if(!source.options.length){toast('Для переноса нужны два проекта. Создайте новый проект и откройте перенос в нём.');return;}
+    dest.max=current.bars.length+1;dest.value=dest.max;
+    const calculate=()=>{
+      const p=projects[+source.value],n=+last.value- +first.value+1,at=+dest.value-1;
+      let info='';apply.disabled=true;
+      if(![first,last,dest].every(x=>x.value&&x.validity.valid)||n<1)info='Проверьте номера тактов и порядок границ.';
+      else if(at+n>MAX)info='В проекте может быть не более 256 тактов.';
+      else{
+        const replace=Math.min(current.bars.length-at,n);
+        info='Гитара '+(lane+1)+' · такты '+(at+1)+'–'+(at+n)+'. Заменить тактов: '+replace+'. Добавить: '+(n-replace)+'.';
+        if(p.beats!==current.beats)info+=' Смены аккордов будут пересчитаны из '+p.beats+'/4 в '+current.beats+'/4.';
+        apply.disabled=false;
+      }
+      $s('#cp-info').textContent=info;
+    };
+    source.onchange=()=>{
+      const p=projects[+source.value];
+      track.innerHTML=p.tracks.map((t,i)=>option(i,'Гитара '+(i+1)+' · '+SOUNDS[t.tone].name,0)).join('');
+      first.max=last.max=last.value=p.bars.length;first.value=1;calculate();
+    };
+    for(const input of [first,last,dest])input.oninput=calculate;
+    source.onchange();
+    apply.onclick=()=>{
+      calculate();if(apply.disabled)return;
+      const p=projects[+source.value],at=+dest.value-1;
+      let seq;
+      try{seq=transferChords(p,+track.value,+first.value-1,+last.value,current.beats);}
+      catch(err){$s('#cp-info').textContent=err.message;return;}
+      dialog.close();
+      mutate(()=>{
+        const rhythm=copy(bar().guitar);
+        seq.forEach((chords,i)=>{
+          if(!current.bars[at+i]){
+            const b=defaultBar(current.beats,null);
+            b.parts=current.tracks.slice(1).map(()=>({guitar:Array(current.beats*TICKS).fill('-'),chords:[{at:0,c:null}]}));
+            b.guitar.fill('-');part(b).guitar=copy(rhythm);
+            for(const row of Object.values(b.drums))row.fill(0);
+            current.bars.push(b);
+          }
+          part(current.bars[at+i]).chords=chords;
+        });
+        selected=at;picked=0;
+      });
+      toast('Аккорды скопированы. Исходный проект сохранён.');
+    };
+    dialog.showModal();
+  }
   function switchProject(p){stop(true);current=p;lane=selected=picked=0;undo=[];redo=[];ensureResolution();persist();render();}
   function download(data,name,type){const url=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
   const filename=()=>current.title.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').trim()||'song';
@@ -293,6 +370,19 @@
           <label class="st-field">Темп · BPM${current.bars.some(b=>b.stretch)?' (базовый)':''}<input id="st-bpm" type="number" min="30" max="260" value="${current.bpm}"></label>
           <label class="st-field">Размер<select id="st-meter">${[1,2,3,4,5,6,7,8,9,10,11,12].map(v=>option(v,v+'/4',current.beats)).join('')}</select></label>
           ${btn('save','Сохранить','primary')}
+          ${btn('copyfrom','Аккорды из проекта…')}${btn('removeproject','Удалить проект','danger')}
+          ${removed.length?btn('restoreproject','↶ Восстановить проект'):''}
+          <dialog id="st-transfer" class="st-panel" aria-labelledby="cp-heading">
+            <h3 id="cp-heading">Скопировать аккорды</h3>
+            <label class="st-field">Из проекта<select id="cp-source"></select></label>
+            <label class="st-field">Партия<select id="cp-track"></select></label>
+            <div class="st-row"><label class="st-field">С такта<input type="number" min="1" id="cp-first"></label>
+              <label class="st-field">По такт включительно<input type="number" min="1" id="cp-last"></label></div>
+            <label class="st-field">В «${esc(current.title)}» с такта<input type="number" min="1" id="cp-dest"></label>
+            <strong id="cp-info" aria-live="polite"></strong>
+            <p class="st-help">Копируются только аккорды. Новые такты используют ритм выбранного такта. В существующих тактах сохраняются ритм и остальные партии. Исходный проект останется без изменений.</p>
+            <div class="st-row">${btn('applycopy','Скопировать','primary')}${btn('cancelcopy','Отмена')}</div>
+          </dialog>
         </div>
         <div class="st-transport"><button class="st-btn primary st-play" data-act="play" id="st-play">${transport.running?'Ⅱ Пауза':'▶ Играть'}</button>${btn('stop','■ Стоп')}${btn('from','▶ С такта')}${btn('loop','↻ Цикл',looping?'selected':'')}${btn('undo','↶ Отмена')}${btn('redo','↷ Повтор')}<span class="st-time" id="st-time">0:00 / ${fmtTime(total)}</span><span class="st-save-status" id="st-status">${storageOK?'● Сохранено на устройстве':'Ошибка сохранения'}</span></div>
         <div class="st-progress" role="progressbar" aria-label="Позиция воспроизведения" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="st-progress"></i></div>
@@ -805,6 +895,10 @@
     else if(a==='from')play(selected*current.beats*8+picked);
     else if(a==='loop'){if(transport.running||transport.loading)stop(false);looping=!looping;render();}
     else if(a==='save'){persist();toast(storageOK?'Композиция сохранена':'Сохранение не удалось — экспортируйте JSON');}
+    else if(a==='removeproject')removeProject();
+    else if(a==='restoreproject')restoreProject();
+    else if(a==='copyfrom')showTransfer();
+    else if(a==='cancelcopy')$s('#st-transfer').close();
     else if(a==='new'){const p=newProject();projects.push(p);switchProject(p);}
     else if(a==='import')$s('#st-import').click();
     else if(a==='export')download(JSON.stringify({format:'guitar-studio',version:1,project:current},null,2),filename()+'.json','application/json');
