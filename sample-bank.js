@@ -1,4 +1,4 @@
-/* Local CC0 guitar recordings. Decode on demand, never fetch third-party URLs. */
+/* Local CC0 guitar, bass and drum recordings. Decode on demand, never fetch third-party URLs. */
 (() => {
   'use strict';
   const entries=window.GuitarSampleManifest||{};
@@ -59,7 +59,7 @@
       try{
         const res=await fetch('samples/'+path,{signal:controller.signal});if(!res.ok)throw Error('Sample not available');
         const bytes=await res.arrayBuffer(),decoded=await ac.decodeAudioData(bytes);
-        return remember(path,normalize(ac,decoded));
+        return remember(path,entry.slices?splitBank(ac,decoded,entry.slices):normalize(ac,decoded));
       }catch{return null;}finally{clearTimeout(timer);pending.delete(path);}
     })();
     pending.set(path,promise);return promise;
@@ -86,5 +86,32 @@
     }
     return null;
   }
-  window.GuitarSamples={pick,prepare,sample,family};
+  // [offset, length] in the original 44.1 kHz PCM, before browser resampling.
+  const ranges={"k": [[0, 38367], [38879, 38367], [77758, 38367], [116637, 38367], [155516, 38367], [194395, 38367], [233274, 38367], [272153, 38367]],
+    "s": [[311032, 45864], [357408, 45864], [403784, 45864], [450160, 45864], [496536, 45864], [542912, 45864], [589288, 45864], [635664, 45864]],
+    "h": [[682040, 16758], [699310, 16758], [716580, 16758], [733850, 16758], [751120, 16758], [768390, 16758], [785660, 16758], [802930, 16758]],
+    "o": [[820200, 72765], [893477, 72765], [966754, 72765]],
+    "t": [[1040031, 53802], [1094345, 53802], [1148659, 53802], [1202973, 53802]],
+    "T": [[1257287, 63945], [1321744, 63945], [1386201, 63945], [1450658, 63945]],
+    "c": [[1515115, 163170], [1678797, 163170], [1842479, 163170]],
+    "tb": [[2006161, 22932], [2029605, 22932], [2053049, 22932], [2076493, 22932]],
+    "finger": [[0, 94815], [95327, 94815], [190654, 94815], [285981, 94815], [381308, 94815], [476635, 94815], [571962, 94815], [667289, 94815], [762616, 94815], [857943, 94815], [953270, 94815], [1048597, 94815]],
+    "pick": [[0, 94815], [95327, 94815], [190654, 94815], [285981, 94815], [381308, 94815], [476635, 94815], [571962, 94815], [667289, 94815], [762616, 94815], [857943, 94815], [953270, 94815], [1048597, 94815]]};
+  function splitBank(ac,a,keys){
+    const result={},ratio=a.sampleRate/44100,pcm=a.getChannelData(0);
+    for(const k of keys)result[k]=ranges[k].map(([start,len])=>{
+      const from=Math.round(start*ratio),n=Math.round(len*ratio);
+      if(from+n>pcm.length)throw Error('Incomplete rhythm bank');
+      const b=ac.createBuffer(1,n,a.sampleRate);
+      b.getChannelData(0).set(pcm.subarray(from,from+n));return b;
+    });
+    return result;
+  }
+  async function rhythm(ac,drums,bass){
+    const tasks=[];
+    if(drums)tasks.push(load(ac,{p:'rhythm/kit.flac',slices:['k','s','h','o','c','t','T','tb']}));
+    if(bass)tasks.push(load(ac,{p:'rhythm/'+bass+'.flac',slices:[bass]}));
+    return Object.assign({},...await Promise.all(tasks));
+  }
+  window.GuitarSamples={pick,prepare,sample,family,rhythm,kit:()=>cachedFile('rhythm/kit.flac')};
 })();

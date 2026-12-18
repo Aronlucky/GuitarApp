@@ -50,5 +50,24 @@ const fakeAudio={
   const steel=await bank.prepare(fakeAudio,[{tone:'acoustic',s:0,m:40,art:'strum'},{tone:'acoustic',s:0,m:40,art:'soft-strum'}]);
   assert.equal(steel.size,2);
   assert.notEqual(bank.sample('acoustic',0,40,'strum',steel).buffer,bank.sample('acoustic',0,40,'soft-strum',steel).buffer);
+  const mock={
+    decodeAudioData:async()=>({sampleRate:44100,getChannelData:()=>new Float32Array(3000000)}),
+    createBuffer:(_,length)=>({length,getChannelData:()=>new Float32Array(length)})
+  };
+  for(const style of ['finger','pick']){
+    const hits=await bank.rhythm(mock,true,style);
+    assert.equal(hits[style].length,12);
+    assert.equal(hits.s.length,8);
+    assert.equal(hits.h.length,8);
+    assert.equal(Object.values(hits).flat().length,54);
+    for(const k of ['kit',style]){
+      const audio=fs.readFileSync(path.join(base,'samples','rhythm',k+'.flac'));
+      assert.equal(audio.toString('ascii',0,4),'fLaC');
+      const frames=Number(audio.readBigUInt64BE(18)&0xfffffffffn);
+      const cuts=k==='kit'?Object.entries(hits).filter(([key])=>key!==style).flatMap(([,a])=>a):hits[k];
+      assert.equal(cuts.reduce((sum,b)=>sum+b.length+512,0),frames);
+    }
+  }
+  console.log('PASS: 42 acoustic drum hits and two 12-note bass banks');
   console.log('PASS: 264 real audio files; note/string/layer mapping, pitch shifts, light nylon and steel layers and fallback');
 })().catch(e=>{console.error(e);process.exitCode=1;});

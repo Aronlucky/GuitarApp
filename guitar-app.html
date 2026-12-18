@@ -629,7 +629,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 <div class="toast" id="toast" hidden></div>
 
 <script src="samples/manifest.js?v=20"></script>
-<script src="sample-bank.js?v=20"></script>
+<script src="sample-bank.js?v=26"></script>
 <script>
 'use strict';
 /* ================= Утилиты ================= */
@@ -2734,12 +2734,13 @@ function loadMix(){
   tabs.value=P.mix.tracks.length>1?P.tabLane:-1;
   tabs.onchange=()=>{P.tabLane=+tabs.value;lastStrumKey='';updateUI(pPos(),true);};
   $('#pLayers').innerHTML=P.mix.tracks.map((tr,i)=>'<label class="toggle"><input type="checkbox" data-gtr="'+i+'" '+(tr.on?'checked':'')+'> Гитара '+(i+1)+'</label>').join('');
-  $('#pBank').textContent='Загрузка записей струн…';
+  $('#pBank').textContent='Загрузка инструментов…';
   const mix=P.mix;
   P.ready=GuitarStudio.prepareGuitar(ctx(),mix).then(samples=>{
     if(P.mix===mix){
       const label=$('#pBank');
       label.textContent=samples?.requested?'Записи струн · '+samples.size+' из '+samples.requested:'';
+      if(samples?.status)label.textContent+=(label.textContent?' · ':'')+samples.status;
       if(samples?.size<samples?.requested)label.textContent+=' · часть нот звучит через синтезатор';
     }
     return samples;
@@ -3134,7 +3135,7 @@ mSetBpm(M.bpm); mDots();
 renderSongList();
 history.replaceState({ v: 'songs' }, '');
 </script>
-<script src="studio.js?v=25"></script>
+<script src="studio.js?v=26"></script>
 <script src="melody.js?v=23"></script>
 <script src="course.js?v=20"></script>
 </body>

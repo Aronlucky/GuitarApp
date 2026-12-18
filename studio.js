@@ -110,6 +110,7 @@
     q.tracks=(Array.isArray(p.tracks)&&p.tracks.length?p.tracks:[trackInfo(q.tone)]).slice(0,4).map(x=>({
       tone:Object.hasOwn(SOUNDS,x?.tone)?x.tone:q.tone,level:bound(Number(x?.level??85)||0,0,100),pan:bound(Number(x?.pan)||0,-100,100),on:x?.on!==false}));
     q.tone=q.tracks[0].tone;
+    q.bassStyle=bassStyle(p);
     q.ring=Number.isFinite(p.ring)?bound(p.ring,0,100):75;
     q.softRepeat=p.softRepeat===true;
     q.liveFeel=typeof p.liveFeel==='boolean'?p.liveFeel:p.nylonFeel===true;
@@ -445,6 +446,7 @@
             <label><input type="checkbox" id="audible" ${tr.on?'checked':''}> Слышно</label>
           </div>
           <p class="st-help">У каждой гитары свои аккорды, ритм и звук. Барабаны общие. Для мелодии выберите номер струны и лад. Запись 3:7 означает седьмой лад третьей струны.</p>
+          <label class="st-field">Бас-гитара<select id="bassStyle">${option('finger','Пальцами',bassStyle(current))}${option('pick','Медиатором',bassStyle(current))}</select></label>
           <label class="st-field">Бас в этом такте<select id="bassNote">${option('','По аккордам',whole().bassNote??'')}${option(-1,'Пауза',whole().bassNote)}${NOTES.map((n,i)=>option(i,n,whole().bassNote)).join('')}</select></label>
           <label class="st-field">Лад для одиночных нот<select id="fret">${option('','По аккорду',fret)}${Array.from({length:25},(_,i)=>option(i,i,fret)).join('')}</select></label>
           <div class="st-small">Инструмент рисования гитары</div><div class="st-tools">${TOOLS.map(([v,n,t])=>`<button class="st-btn st-tool ${tool===v?'selected':''}" data-tool="${v}" title="${esc(t)}" aria-label="${esc(t)}" aria-pressed="${tool===v}">${n}</button>`).join('')}</div>
@@ -483,7 +485,9 @@
     return f[s]>=0?[{s,m:OPEN_MIDI[s]+f[s],art:'normal'}]:[];
   }
   async function prepareGuitar(ac,p,previewChord){
-    const bank=window.GuitarSamples;if(!bank||!p.enabled.guitar)return null;
+    const bank=window.GuitarSamples;if(!bank)return null;
+    const drums=!previewChord&&p.enabled.drums,bass=!previewChord&&p.enabled.bass&&bassStyle(p);
+    const recordings=bank.rhythm?.(ac,drums,bass);
     const planned=[];
     function request(c,a,tone){
       for(const q of guitarNotes(c,a)){
@@ -493,22 +497,24 @@
       }
     }
     if(previewChord)request(previewChord,'D',p.tone);
-    else for(const b of p.bars)for(let l=0;l<(p.tracks?.length||1);l++){
+    else if(p.enabled.guitar)for(const b of p.bars)for(let l=0;l<(p.tracks?.length||1);l++){
       const a=part(b,l);for(let i=0;i<a.guitar.length;i++)if(a.guitar[i]!=='-')request(atChord(a,i),a.guitar[i],toneAt(p,b,l));
     }
-    return bank.prepare(ac,planned);
+    const [map,rhythm]=await Promise.all([bank.prepare(ac,planned),recordings]);
+    map.rhythm=rhythm||{};
+    map.status=[drums&&(map.rhythm.k?'Акустические барабаны':'Барабаны · синтез'),
+      bass&&(map.rhythm[bass]?'Бас · '+(bass==='pick'?'медиатор':'пальцы'):'Бас · синтез')].filter(Boolean).join(' · ');
+    return map;
   }
+  function bassStyle(p){return p.bassStyle==='pick'?'pick':'finger';}
   function reportGuitar(samples){
-    if(!samples?.requested)return;
+    const e=$s('#st-sample-status');if(!e||!samples)return;
     const n=samples.size,total=samples.requested;
-    const e=$s('#st-sample-status');
-    if(e)e.textContent=n===total?`Реальные записи: ${n}/${total} загружены`:n>0?`Записи: ${n}/${total} · остальные ноты — синтез`:'Записи недоступны · включён запасной синтез';
+    e.textContent=[total?`Записи струн · ${n} из ${total}`:'',n<total?'Часть нот синтезирована':'',samples.status].filter(Boolean).join(' · ');
   }
-  // Isolated guitar/drum/bass engine, shared by real-time and offline rendering.
-  // Several takes per instrument, rendered once per context. Membrane modes,
-  // stick transient, snare wires and a diffuse room tail share one envelope.
+  // Procedural voices remain available if a local recording cannot be decoded.
   const kits=new WeakMap();
-  function makeKit(ac,dest,track){
+  function makeKit(ac,dest,track,recordings){
     if(!kits.has(ac))kits.set(ac,new Map());
     const bank=kits.get(ac),count={};let hat;
     function take(k,n){
@@ -546,11 +552,20 @@
     }
     return (k,t,v=1)=>{
       if(k!=='k')t+=.001+Math.random()*.003;
-      const n=count[k]=((count[k]??-1)+1)%4;
-      const src=ac.createBufferSource(),g=ac.createGain();src.buffer=take(k,n);
-      src.playbackRate.value=.992+Math.random()*.016;
-      g.gain.value=v*(.94+.10*Math.random())*(k==='h'&&n%2?.74:1);
-      if(k==='h'||k==='o'){if(hat)hat.gain.setTargetAtTime(0,t,.007);hat=g;}
+      const takes=(recordings||window.GuitarSamples?.kit?.())?.[k];
+      const layered=takes&&['k','s','h','t','T'].includes(k);
+      const size=takes?(layered?takes.length/2:takes.length):4;
+      const strong=layered&&v>=(k==='h'?.8:.84),id=k+(strong?'+':'-');
+      const n=count[id]=((count[id]??-1)+1)%size;
+      const src=ac.createBufferSource(),g=ac.createGain();
+      src.buffer=takes?takes[n+(strong?size:0)]:take(k,n);
+      src.playbackRate.value=takes ? .997+Math.random()*.006 : .992+Math.random()*.016;
+      const level=takes?({k:1.65,s:1.30,h:.99,o:.91,t:1.19,T:1.19,c:.57,tb:.43})[k]:1;
+      g.gain.value=level*v*(.96+.08*Math.random())*(k==='h'&&n%2?.83:1);
+      if(k==='h'||k==='o'){
+        if(hat)hat.gain.setTargetAtTime(0,t,k==='h'?.012:.035);
+        hat=g;
+      }
       src.connect(g);
       const pan=ac.createStereoPanner();
       pan.pan.value=({h:-.32,o:-.32,t:-.45,T:.58,c:n%2?.62:-.62,tb:.35})[k]||0;
@@ -708,11 +723,35 @@
       });
     }
     const overhead=ac.createBiquadFilter();
-    overhead.type='lowpass';overhead.frequency.value=11200;overhead.Q.value=.55;
+    overhead.type='lowpass';overhead.frequency.value=samples?.rhythm?.k?15400:11200;overhead.Q.value=.55;
     overhead.connect(buses.drums);
-    const kit=makeKit(ac,overhead,track);
+    const kit=makeKit(ac,overhead,track,samples?.rhythm);
     function drum(k,t,velocity){kit(k,t,velocity<0?-velocity:velocity===2?1:.69);}
-    function bass(c,t){if(!c)return;const m=30+pc(c.root-6),src=ac.createOscillator(),g=ac.createGain();src.type='triangle';
+    const bassBank=samples?.rhythm?.[bassStyle(project)];
+    let lastBass=-1,repeat=0;
+    function bass(c,t,j,beat){
+      if(!c)return;
+      const m=28+pc(c.root-4);
+      if(bassBank){
+        const src=ac.createBufferSource(),g=ac.createGain();
+        repeat=lastBass===m?repeat+1:0;lastBass=m;
+        // Alternate adjacent recorded attacks, transposed back to the same pitch.
+        const index=m-28;
+        const shift=repeat%2===0?0:index===0?1:index===11?-1:repeat%4===1?1:-1;
+        src.buffer=bassBank[index+shift];
+        src.playbackRate.value=2**(-shift/12);
+        const skip=repeat%2 ? .001 : 0;
+        const level=.91*(j===0?1.06:j%16?.91:1)*(.98+Math.random()*.04);
+        const length=Math.min((src.buffer.duration-skip)/src.playbackRate.value-.01,beat*(repeat%2?.94:.99));
+        const release=Math.min(.092,length*.24);
+        g.gain.setValueAtTime(0,t);
+        g.gain.linearRampToValueAtTime(level,t+(skip?.0035:.001));
+        g.gain.setValueAtTime(level,t+length-release);
+        g.gain.linearRampToValueAtTime(0,t+length);
+        src.connect(g);g.connect(buses.bass);track(src,t,t+length,skip);
+        return;
+      }
+      const src=ac.createOscillator(),g=ac.createGain();src.type='triangle';
       const hz=440*2**((m-69)/12),dur=Math.min(.8,60/project.bpm*.96);
       src.frequency.setValueAtTime(hz*1.024,t);src.frequency.exponentialRampToValueAtTime(hz,t+.028);
       g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(.32,t+.006);
@@ -741,7 +780,7 @@
         if(a.guitar[j]!=='-'&&project.tracks?.[l]?.on!==false)guitar(c,a.guitar[j],t+l*.003,l,sound);
       });
       if(drums&&project.enabled.drums)for(const [k] of DRUMS)if(b.drums[k][j])drum(k,t,b.drums[k][j]);
-      if(bassOn&&project.enabled.bass&&j%8===0&&b.bassNote!==-1)bass(b.bassNote==null?atChord(b,j):{root:b.bassNote},t);
+      if(bassOn&&project.enabled.bass&&j%8===0&&b.bassNote!==-1)bass(b.bassNote==null?atChord(b,j):{root:b.bassNote},t,j,60/project.bpm*(b.stretch||1));
     }
     function stopEngine(){const now=ac.currentTime;master.gain.cancelScheduledValues(now);master.gain.setTargetAtTime(0,now,.009);for(const s of sources){try{s.stop(now+.04)}catch{}}setTimeout(()=>{master.disconnect();compressor.disconnect();},90);}
     return {tick,guitar,drum,buses,stop:stopEngine,setRing(v){ring=bound(v,0,100);}};
@@ -1216,6 +1255,7 @@
     else if(el.id==='st-meter')changeMeter(+v);
     else if(el.id==='st-key')mutate(()=>{current.key=+v;chromatic=+v;});
     else if(el.id==='st-mode')mutate(()=>current.mode=v);
+    else if(el.id==='bassStyle')mutate(()=>current.bassStyle=v);
     else if(el.id==='bassNote')mutate(()=>{if(v==='')delete whole().bassNote;else whole().bassNote=+v;});
     else if(el.id==='fret')fret=v;
     else if(el.id==='audible')mutate(()=>current.tracks[lane].on=el.checked);
@@ -1285,7 +1325,7 @@
     p.beats=song.bpb;p.bpm=song.bpm;p.liveFeel=true;p.tone=witness?'hall':'acoustic';
     p.tracks=[trackInfo(p.tone)];p.bars=[];
     if(witness){
-      p.key=2;p.mode='minor';p.enabled.bass=true;p.vol={guitar:72,bass:69,drums:60};
+      p.key=2;p.mode='minor';p.enabled.bass=true;p.bassStyle='pick';p.vol={guitar:72,bass:69,drums:60};
       if(!easy){p.tracks[0].pan=-63;p.tracks.push({...trackInfo('hall'),level:73,pan:64});}
     }
     const tab=song.drumTab?parseDrumTab(song.drumTab):null;
