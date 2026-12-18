@@ -208,24 +208,35 @@
     const entry=removed.pop();if(!entry)return;
     projects.splice(entry.index,0,entry.project);switchProject(entry.project);
   }
-  function transferChords(source,track,start,end,beats){
+  function transferParts(source,track,start,end,beats,withGuitar){
+    const ticks=beats*TICKS;
+    const position=at=>Math.round(at*beats/source.beats);
     return source.bars.slice(start,end).map(b=>{
-      const chords=copy(part(b,track).chords);
+      const original=part(b,track),chords=copy(original.chords);
       let prev=-1;
       for(const x of chords){
-        x.at=Math.round(x.at*beats/source.beats);
-        if(x.at<=prev||x.at>=beats*TICKS)throw Error('Смены аккордов слишком близки. Выберите такой же размер такта, как в исходном проекте.');
+        x.at=position(x.at);
+        if(x.at<=prev||x.at>=ticks)throw Error('Смены аккордов не помещаются в новый размер. Выберите такой же размер такта, как в исходном проекте.');
         prev=x.at;
       }
-      return chords;
+      if(!withGuitar)return {chords};
+      const guitar=Array(ticks).fill('-');
+      original.guitar.forEach((value,i)=>{
+        if(value==='-')return;
+        const at=position(i);
+        if(at>=ticks||guitar[at]!=='-')throw Error('Ноты или удары не помещаются в новый размер. Выберите такой же размер такта, как в исходном проекте.');
+        guitar[at]=value;
+      });
+      return {chords,guitar};
     });
   }
   function showTransfer(){
     const dialog=$s('#st-transfer'),source=$s('#cp-source'),track=$s('#cp-track');
-    const first=$s('#cp-first'),last=$s('#cp-last'),dest=$s('#cp-dest'),apply=$s('[data-act=applycopy]');
+    const first=$s('#cp-first'),last=$s('#cp-last'),dest=$s('#cp-dest'),withGuitar=$s('#cp-guitar'),apply=$s('[data-act=applycopy]');
     source.innerHTML=projects.map((p,i)=>p===current?'':option(i,(i+1)+' · '+p.title+' · '+p.bars.length+' т.',-1)).join('');
     if(!source.options.length){toast('Для переноса нужны два проекта. Создайте новый проект и откройте перенос в нём.');return;}
     dest.max=current.bars.length+1;dest.value=dest.max;
+    withGuitar.checked=false;
     const calculate=()=>{
       const p=projects[+source.value],n=+last.value- +first.value+1,at=+dest.value-1;
       let info='';apply.disabled=true;
@@ -234,7 +245,8 @@
       else{
         const replace=Math.min(current.bars.length-at,n);
         info='Гитара '+(lane+1)+' · такты '+(at+1)+'–'+(at+n)+'. Заменить тактов: '+replace+'. Добавить: '+(n-replace)+'.';
-        if(p.beats!==current.beats)info+=' Смены аккордов будут пересчитаны из '+p.beats+'/4 в '+current.beats+'/4.';
+        if(withGuitar.checked&&replace)info+=' Гитарная партия в этих тактах будет заменена.';
+        if(p.beats!==current.beats)info+=' '+(withGuitar.checked?'Позиции аккордов и нот':'Смены аккордов')+' будут пересчитаны из '+p.beats+'/4 в '+current.beats+'/4.';
         apply.disabled=false;
       }
       $s('#cp-info').textContent=info;
@@ -244,18 +256,18 @@
       track.innerHTML=p.tracks.map((t,i)=>option(i,'Гитара '+(i+1)+' · '+SOUNDS[t.tone].name,0)).join('');
       first.max=last.max=last.value=p.bars.length;first.value=1;calculate();
     };
-    for(const input of [first,last,dest])input.oninput=calculate;
+    for(const input of [first,last,dest,withGuitar])input.oninput=calculate;
     source.onchange();
     apply.onclick=()=>{
       calculate();if(apply.disabled)return;
       const p=projects[+source.value],at=+dest.value-1;
       let seq;
-      try{seq=transferChords(p,+track.value,+first.value-1,+last.value,current.beats);}
+      try{seq=transferParts(p,+track.value,+first.value-1,+last.value,current.beats,withGuitar.checked);}
       catch(err){$s('#cp-info').textContent=err.message;return;}
       dialog.close();
       mutate(()=>{
         const rhythm=copy(bar().guitar);
-        seq.forEach((chords,i)=>{
+        seq.forEach(({chords,guitar},i)=>{
           if(!current.bars[at+i]){
             const b=defaultBar(current.beats,null);
             b.parts=current.tracks.slice(1).map(()=>({guitar:Array(current.beats*TICKS).fill('-'),chords:[{at:0,c:null}]}));
@@ -263,11 +275,13 @@
             for(const row of Object.values(b.drums))row.fill(0);
             current.bars.push(b);
           }
-          part(current.bars[at+i]).chords=chords;
+          const target=part(current.bars[at+i]);
+          target.chords=chords;
+          if(guitar)target.guitar=guitar;
         });
         selected=at;picked=0;
       });
-      toast('Аккорды скопированы. Исходный проект сохранён.');
+      toast(withGuitar.checked?'Аккорды и гитарная партия скопированы.':'Аккорды скопированы.');
     };
     dialog.showModal();
   }
@@ -380,7 +394,8 @@
               <label class="st-field">По такт включительно<input type="number" min="1" id="cp-last"></label></div>
             <label class="st-field">В «${esc(current.title)}» с такта<input type="number" min="1" id="cp-dest"></label>
             <strong id="cp-info" aria-live="polite"></strong>
-            <p class="st-help">Копируются только аккорды. Новые такты используют ритм выбранного такта. В существующих тактах сохраняются ритм и остальные партии. Исходный проект останется без изменений.</p>
+            <label><input type="checkbox" id="cp-guitar"> Копировать гитарную партию (ноты, удары и паузы)</label>
+            <p class="st-help">С галочкой каждый такт получает гитарную партию из исходного проекта. Без галочки существующие такты сохраняют свой ритм, а новые берут его из выбранного такта текущего проекта.</p>
             <div class="st-row">${btn('applycopy','Скопировать','primary')}${btn('cancelcopy','Отмена')}</div>
           </dialog>
         </div>

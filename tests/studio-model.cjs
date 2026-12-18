@@ -6,7 +6,7 @@ const path = require('node:path');
 const base = path.join(__dirname,'..');
 const src = fs.readFileSync(path.join(base,'studio.js'),'utf8').replace(
   'window.GuitarStudio={',
-  'window.__test={transferChords,moveChord,scaleChords,frets,INTERVALS,SCALES,chord,pc,sanitize,newProject,atChord};window.GuitarStudio={'
+  'window.__test={transferParts,moveChord,scaleChords,frets,INTERVALS,SCALES,chord,pc,sanitize,newProject,atChord};window.GuitarStudio={'
 );
 const html=fs.readFileSync(path.join(base,'index.html'),'utf8');
 const chordDefinitions=html.match(/const CHORDS = \{[\s\S]*?\n\};/)[0];
@@ -92,13 +92,32 @@ assert.deepEqual(slots.map(x=>x.c),['A',null,'C','B']);
 assert.deepEqual(slots.map(x=>x.at),[0,8,0,16]);
 console.log('PASS: chord movement across bars, pauses and timing');
 
-const {transferChords}=sandbox.window.__test;
+const {transferParts}=sandbox.window.__test;
 const backing={beats:4,bars:[{parts:[{chords:[{at:0,c:{name:'A'}},{at:16,c:null}]}]}]};
-const changes=transferChords(backing,1,0,1,3)[0];
+const changes=transferParts(backing,1,0,1,3)[0].chords;
 assert.equal(changes[1].at,12);
 assert.equal(changes[1].c,null);
 changes[0].c.name='B';
 assert.equal(backing.bars[0].parts[0].chords[0].c.name,'A');
 backing.bars[0].parts[0].chords[1].at=1;
-assert.throws(()=>transferChords(backing,1,0,1,1));
+assert.throws(()=>transferParts(backing,1,0,1,1));
 console.log('PASS: independent chord copies, meter conversion and collision protection');
+
+const melody=[Array(32).fill('-'),Array(32).fill('-')];
+for(let i=0;i<32;i+=4)melody[0][i]='2:'+i/4;
+melody[1][8]='D';
+melody[1][13]='U';
+const source={beats:4,bars:melody.map(guitar=>({parts:[{chords:[{at:0,c:null}],guitar}]}))};
+const copied=transferParts(source,1,0,2,4,true);
+for(let i=0;i<2;i++){
+  assert.equal(copied[i].guitar.join(','),melody[i].join(','));
+  assert.notEqual(copied[i].guitar,melody[i]);
+}
+assert.equal(transferParts(source,1,0,2,4,false)[0].guitar,undefined);
+const stretched=transferParts(source,1,0,2,3,true);
+assert.equal(stretched[0].guitar[21],'2:7');
+assert.equal(stretched[1].guitar[6],'D');
+assert.equal(stretched[1].guitar[10],'U');
+melody[1][12]='D';
+assert.throws(()=>transferParts(source,1,1,2,1,true),/Ноты или удары/);
+console.log('PASS: per-bar guitar notes and strums, same-meter timing and meter conversion');
