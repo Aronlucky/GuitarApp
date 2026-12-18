@@ -6,7 +6,7 @@ const path = require('node:path');
 const base = path.join(__dirname,'..');
 const src = fs.readFileSync(path.join(base,'studio.js'),'utf8').replace(
   'window.GuitarStudio={',
-  'window.__test={transferParts,moveChord,scaleChords,frets,INTERVALS,SCALES,chord,pc,sanitize,newProject,atChord};window.GuitarStudio={'
+  'window.__test={transferParts,moveChord,moveGroup,scaleChords,frets,INTERVALS,SCALES,chord,pc,sanitize,newProject,atChord};window.GuitarStudio={'
 );
 const html=fs.readFileSync(path.join(base,'index.html'),'utf8');
 const chordDefinitions=html.match(/const CHORDS = \{[\s\S]*?\n\};/)[0];
@@ -91,6 +91,25 @@ sandbox.window.__test.moveChord(sequence,0,slots[1],slots[3]);
 assert.deepEqual(slots.map(x=>x.c),['A',null,'C','B']);
 assert.deepEqual(slots.map(x=>x.at),[0,8,0,16]);
 console.log('PASS: chord movement across bars, pauses and timing');
+
+const groupProject={beats:4,bars:['A','B','C','D'].map(c=>({
+  chords:[{at:0,c}],parts:[{chords:[{at:0,c}]}]
+}))};
+groupProject.bars[1].parts[0].chords.push({at:16,c:'E'});
+const secondLane=()=>groupProject.bars.map(b=>b.parts[0].chords);
+const firstTwo=new Set(secondLane().slice(0,2).flat());
+const group=sandbox.window.__test.moveGroup(groupProject,1,firstTwo,64);
+assert.deepEqual(JSON.parse(JSON.stringify(secondLane())),[
+  [{at:0,c:'C'}],[{at:0,c:'D'}],[{at:0,c:'A'}],[{at:0,c:'B'},{at:16,c:'E'}]
+]);
+assert.equal(group.placed.size,3);
+assert.deepEqual(groupProject.bars.map(b=>b.chords[0].c),['A','B','C','D']);
+const lastTwo=new Set(secondLane()[3]);
+sandbox.window.__test.moveGroup(groupProject,1,lastTwo,16);
+assert.deepEqual(JSON.parse(JSON.stringify(secondLane().slice(0,2))),[
+  [{at:0,c:'C'},{at:16,c:'B'}],[{at:0,c:'E'},{at:16,c:'C'}]
+]);
+console.log('PASS: grouped chord durations, split notes and isolated lanes');
 
 const {transferParts}=sandbox.window.__test;
 const backing={beats:4,bars:[{parts:[{chords:[{at:0,c:{name:'A'}},{at:16,c:null}]}]}]};

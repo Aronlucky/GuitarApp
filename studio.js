@@ -147,6 +147,7 @@
     const e=$s('#st-status');if(e)e.textContent=storageOK?'● Сохранено на устройстве':'Не удалось сохранить · экспортируйте JSON';
   }
   function mutate(fn){
+    resetMarks();
     if(transport.running||transport.loading)stop(false);
     else stopPreview();
     undo.push(copy(current)); if(undo.length>40)undo.shift(); redo=[];
@@ -154,7 +155,7 @@
     ensureResolution();persist();render();
   }
   function restore(from,to){
-    if(!from.length)return;stop(false);to.push(copy(current));
+    if(!from.length)return;resetMarks();stop(false);to.push(copy(current));
     const saved=from.pop(),i=projects.indexOf(current);projects[i]=current=saved;
     selected=bound(selected,0,current.bars.length-1);picked=0;ensureResolution();persist();render();
   }
@@ -165,7 +166,15 @@
     lane=Math.min(lane,current.tracks.length-1);const b=bar(), events=[picked,...b.chords.map(x=>x.at),...b.guitar.flatMap((v,i)=>v!=='-'?[i]:[]),...DRUMS.flatMap(([k])=>whole().drums[k].flatMap((v,i)=>v?[i]:[]))];
     while(resolution<32&&events.some(i=>i%step()))resolution*=2;
   }
-  function chooseBar(i){selected=i;picked=0;ensureResolution();render();}
+  function chooseBar(i){
+    const previous=selected;
+    selected=i;picked=0;ensureResolution();render();
+    if(!$s('[data-bar="'+previous+'"]')&&motionAllowed()){
+      const offset=previous<i?14:-14;
+      $s('.st-bars').animate([{opacity:.55,transform:'translateX('+offset+'px)'},{opacity:1,transform:'none'}],
+        {duration:185,easing:'ease-out'});
+    }
+  }
   function setChord(c){mutate(()=>{const b=bar();b.chords=b.chords.filter(x=>x.at!==picked);b.chords.push({at:picked,c:copy(c)});b.chords.sort((a,b)=>a.at-b.at);});if(c)preview(c);}
   function addBar(c){
     if(current.bars.length>=MAX){toast('Максимум 256 тактов');return;}
@@ -230,6 +239,13 @@
       return {chords,guitar};
     });
   }
+  function appendSilentBar(rhythm){
+    const b=defaultBar(current.beats,null);
+    b.parts=current.tracks.slice(1).map(()=>({guitar:Array(current.beats*TICKS).fill('-'),chords:[{at:0,c:null}]}));
+    b.guitar.fill('-');part(b).guitar=copy(rhythm);
+    for(const row of Object.values(b.drums))row.fill(0);
+    current.bars.push(b);
+  }
   function showTransfer(){
     const dialog=$s('#st-transfer'),source=$s('#cp-source'),track=$s('#cp-track');
     const first=$s('#cp-first'),last=$s('#cp-last'),dest=$s('#cp-dest'),withGuitar=$s('#cp-guitar'),apply=$s('[data-act=applycopy]');
@@ -269,11 +285,7 @@
         const rhythm=copy(bar().guitar);
         seq.forEach(({chords,guitar},i)=>{
           if(!current.bars[at+i]){
-            const b=defaultBar(current.beats,null);
-            b.parts=current.tracks.slice(1).map(()=>({guitar:Array(current.beats*TICKS).fill('-'),chords:[{at:0,c:null}]}));
-            b.guitar.fill('-');part(b).guitar=copy(rhythm);
-            for(const row of Object.values(b.drums))row.fill(0);
-            current.bars.push(b);
+            appendSilentBar(rhythm);
           }
           const target=part(current.bars[at+i]);
           target.chords=chords;
@@ -285,7 +297,7 @@
     };
     dialog.showModal();
   }
-  function switchProject(p){stop(true);current=p;lane=selected=picked=0;undo=[];redo=[];ensureResolution();persist();render();}
+  function switchProject(p){resetMarks();stop(true);current=p;lane=selected=picked=0;undo=[];redo=[];ensureResolution();persist();render();}
   function download(data,name,type){const url=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
   const filename=()=>current.title.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').trim()||'song';
   function option(v,txt,sel){return `<option value="${esc(v)}" ${String(v)===String(sel)?'selected':''}>${esc(txt)}</option>`;}
@@ -341,6 +353,11 @@
         <label>Такт <input id="st-go" type="number" min="1" max="${current.bars.length}" value="${selected+1}"></label>
         ${btn('rename','Переименовать')}${selected!==g.start?btn('split','＋ Часть отсюда'):''}${g.start?btn('merge','Объединить с предыдущей'):''}
       </div>
+      <div class="st-row st-clip"><span class="st-selection" role="status"></span>
+        <button class="st-btn" data-act="copychords">Копировать <kbd>Ctrl C</kbd></button>
+        <button class="st-btn" data-act="pastechords" title="Заменить аккорды с выбранной позиции">Вставить <kbd>Ctrl V</kbd></button>
+        <button class="st-btn" data-act="unmark">Снять выделение</button>
+      </div>
       <div class="st-bars">`+current.bars.slice(start,end).map((main,k)=>{const b=part(main),i=start+k;
       const segments=b.chords.map((x,j)=>`<span data-slot="${j}" style="flex:${(b.chords[j+1]?.at??current.beats*8)-x.at}" title="${esc(label(x.c))}">${esc(label(x.c))}</span>`).join('');
       return `<button class="st-bar ${i===selected?'selected':''}" data-bar="${i}" aria-pressed="${i===selected}" aria-label="Такт ${i+1}: ${esc(b.chords.map(x=>label(x.c)).join(', '))}"><span class="st-bar-top"><b>Такт ${i+1}</b><span>${b.tone?SOUNDS[b.tone].name.split(' · ').pop():b.chords.length+' акк.'}</span></span><span class="st-bar-segments">${segments}</span><span class="st-bar-rhythm" aria-hidden="true">${b.guitar.map((v,j)=>j%2===0||v!=='-'?`<i class="${v!=='-'?'hit':''}"></i>`:'').join('')}</span></button>`;
@@ -372,6 +389,7 @@
   let chromatic=0;
   function render(){
     const tr=current.tracks[lane];
+    const mapScroll=$s('.st-map')?.scrollLeft||0;
     const gridScroll=$s('.st-scroll')?.scrollLeft||0;
     const b=bar(),c=atChord(b,picked),shape=frets(c),total=clock(current).total;
     root.innerHTML=`
@@ -402,7 +420,7 @@
         <div class="st-transport"><button class="st-btn primary st-play" data-act="play" id="st-play">${transport.running?'Ⅱ Пауза':'▶ Играть'}</button>${btn('stop','■ Стоп')}${btn('from','▶ С такта')}${btn('loop','↻ Цикл',looping?'selected':'')}${btn('undo','↶ Отмена')}${btn('redo','↷ Повтор')}<span class="st-time" id="st-time">0:00 / ${fmtTime(total)}</span><span class="st-save-status" id="st-status">${storageOK?'● Сохранено на устройстве':'Ошибка сохранения'}</span></div>
         <div class="st-progress" role="progressbar" aria-label="Позиция воспроизведения" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="st-progress"></i></div>
       </div>
-      <div class="st-panel st-timeline"><div class="st-head"><div><h3>1 · Таймлайн</h3><div class="st-small">${current.bars.length} такт(ов) · ${fmtTime(total)} · перетащите аккорд мышью, чтобы изменить порядок</div></div><div class="st-row">${btn('duplicate','Дублировать')}${btn('left','←')}${btn('right','→')}${btn('delete','Удалить такт','danger')}</div></div>${timelineHTML()}</div>
+      <div class="st-panel st-timeline"><div class="st-head"><div><h3>1 · Таймлайн</h3><div class="st-small">${current.bars.length} такт(ов) · ${fmtTime(total)} · Тяните рамку с края карточки. Ctrl + клик добавляет, Shift + клик выделяет диапазон.</div></div><div class="st-row">${btn('duplicate','Дублировать')}${btn('left','←')}${btn('right','→')}${btn('delete','Удалить такт','danger')}</div></div>${timelineHTML()}</div>
       <div class="st-grid-layout">
         <div class="st-stack">
           <div class="st-panel"><div class="st-head"><div><h3>2 · Гармония</h3><div class="st-small">Аккорды по ступеням тональности</div></div></div>
@@ -439,7 +457,10 @@
       </div>`;
     $s('#st-chords').innerHTML=paletteHTML();
     const map=$s('.st-map'),active=map.querySelector('[aria-pressed=true]');
-    map.scrollLeft=active.offsetLeft-(map.clientWidth-active.offsetWidth)/2;
+    paintMarks();
+    map.scrollLeft=mapScroll;
+    if(active.offsetLeft<map.scrollLeft||active.offsetLeft+active.offsetWidth>map.scrollLeft+map.clientWidth)
+      map.scrollLeft=active.offsetLeft-(map.clientWidth-active.offsetWidth)/2;
     $s('.st-scroll').scrollLeft=gridScroll;
     $s('[data-act=undo]').disabled=!undo.length;$s('[data-act=redo]').disabled=!redo.length;
     $s('[data-act=left]').disabled=selected===0;$s('[data-act=right]').disabled=selected===current.bars.length-1;
@@ -833,71 +854,312 @@
     else for(let i=a,d=Math.sign(b-a);i!==b;i+=d)slots[i].c=slots[i+d].c;
     to.c=value;
   }
-  let drag=null;
+  // Selection belongs to the active guitar. Clipboard entries are independent
+  // snapshots, so they also work after a project switch or an undo.
+  let marked=new Set(), anchor=null, chordClip=null, drag=null;
+  function resetMarks(){
+    marked.clear();
+    anchor=null;
+  }
   function slotAt(el){
-    const card=el?.closest('.st-bar');
-    if(!card)return;
+    const card=el?.closest('[data-bar]');
+    if(!card)return null;
     const node=el.closest('[data-slot]')||card.querySelector('[data-slot]');
     const index=+card.dataset.bar;
     return {node,index,slot:part(current.bars[index]).chords[+node.dataset.slot]};
   }
+  function visibleSlots(){
+    return all('.st-bars [data-slot]').map(slotAt);
+  }
+  function paintMarks(){
+    for(const {node,slot} of visibleSlots()){
+      node.classList.toggle('st-marked',marked.has(slot));
+    }
+    const status=$s('.st-selection');
+    status.textContent=marked.size?'Выбрано: '+marked.size:'Выделите аккорды рамкой';
+    $s('[data-act=copychords]').disabled=!marked.size;
+    $s('[data-act=pastechords]').disabled=!chordClip;
+    $s('[data-act=unmark]').disabled=!marked.size;
+  }
+  function selectCard(e){
+    const {index,slot}=slotAt(e.target);
+    const single=e.target.closest('[data-slot]');
+    const items=single?[slot]:part(current.bars[index]).chords;
+    const additive=e.ctrlKey||e.metaKey;
+    if(e.shiftKey&&anchor){
+      const slots=current.bars.flatMap(b=>part(b).chords);
+      const a=slots.indexOf(anchor),b=slots.indexOf(slot);
+      if(!additive)marked.clear();
+      for(const x of slots.slice(Math.min(a,b),Math.max(a,b)+1))marked.add(x);
+    }else{
+      const remove=additive&&items.every(x=>marked.has(x));
+      if(!additive)marked.clear();
+      for(const x of items)remove?marked.delete(x):marked.add(x);
+      anchor=slot;
+    }
+    selected=index;
+    picked=slot.at;
+    ensureResolution();
+    render();
+  }
+  function chordSpans(project,track){
+    const len=project.beats*TICKS;
+    return project.bars.flatMap(main=>{
+      const slots=part(main,track).chords;
+      return slots.map((slot,i)=>({slot,duration:(slots[i+1]?.at??len)-slot.at}));
+    });
+  }
+  function copyChords(){
+    if(!marked.size)return;
+    const entries=chordSpans(current,lane).filter(x=>marked.has(x.slot))
+      .map(({slot,duration})=>({duration,c:copy(slot.c)}));
+    chordClip={beats:current.beats,entries};
+    paintMarks();
+    toast('Скопировано: '+entries.length+' · Выберите место и нажмите Ctrl+V');
+  }
+  // Replace only the occupied time span. Restore the previous chord at the
+  // right edge and repeat a held chord where it crosses a bar line.
+  function pasteChords(){
+    if(!chordClip)return;
+    const len=current.beats*TICKS,start=selected*len+picked;
+    let elapsed=0;
+    const events=chordClip.entries.map(({duration,c})=>{
+      const at=start+Math.round(elapsed*current.beats/chordClip.beats);
+      elapsed+=duration;
+      return {at,c:copy(c)};
+    });
+    const end=start+Math.round(elapsed*current.beats/chordClip.beats);
+    if(end>MAX*len)return toast('Вставка выходит за пределы 256 тактов');
+    if(events.some((x,i)=>x.at>=(events[i+1]?.at??end)))return toast('Для этих смен нужен исходный размер такта');
+    mutate(()=>{
+      const rhythm=copy(bar().guitar);
+      let cursor=0;
+      for(let i=selected;i*len<end;i++){
+        if(!current.bars[i])appendSilentBar(rhythm);
+        const track=part(current.bars[i]),base=i*len;
+        const left=Math.max(0,start-base),right=Math.min(len,end-base);
+        const old=track.chords;
+        const result=old.filter(x=>x.at<left);
+        if(events[cursor]?.at!==base+left){
+          result.push({at:left,c:copy(events[cursor-1].c)});
+        }
+        while(cursor<events.length&&events[cursor].at<base+right){
+          const event=events[cursor++];
+          result.push({at:event.at-base,c:event.c});
+        }
+        for(const x of result)if(x.at>=left)marked.add(x);
+        if(right<len&&!old.some(x=>x.at===right))result.push({at:right,c:copy(atChord(track,right))});
+        track.chords=result.concat(old.filter(x=>x.at>=right));
+      }
+      anchor=marked.values().next().value;
+    });
+    animatePlacement();
+  }
+  function motionAllowed(){
+    return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+  function animatePlacement(){
+    if(!motionAllowed())return;
+    for(const node of all('.st-marked')){
+      node.animate([{transform:'translateY(-5px) scale(1.05)',opacity:.65},{transform:'none',opacity:1}],
+        {duration:230,easing:'ease-out'});
+    }
+  }
+  // Pack the remaining music around the drop position. Split sustained
+  // chords at bar lines because each bar must have an event at tick zero.
+  function moveGroup(project,track,items,target){
+    const len=project.beats*TICKS;
+    const spans=chordSpans(project,track);
+    const moving=spans.filter(x=>items.has(x.slot));
+    const remaining=spans.filter(x=>!items.has(x.slot));
+    const duration=moving.reduce((sum,x)=>sum+x.duration,0);
+    const start=Math.min(target,project.bars.length*len-duration);
+    const bars=project.bars.map(()=>[]);
+    const placed=new Set(),origins=new Map();
+    let tick=0;
+    function write(slot,ticks){
+      while(ticks>0){
+        const at=tick%len,n=Math.min(ticks,len-at);
+        const next={at,c:copy(slot.c)};
+        bars[Math.floor(tick/len)].push(next);
+        origins.set(next,slot);
+        if(items.has(slot))placed.add(next);
+        tick+=n;
+        ticks-=n;
+      }
+    }
+    for(const span of remaining){
+      if(tick<start){
+        const before=Math.min(span.duration,start-tick);
+        write(span.slot,before);
+        span.duration-=before;
+      }
+      if(tick===start)for(const x of moving)write(x.slot,x.duration);
+      write(span.slot,span.duration);
+    }
+    bars.forEach((chords,i)=>part(project.bars[i],track).chords=chords);
+    return {placed,origins};
+  }
+  function moveSelection(d,dst){
+    const slots=current.bars.flatMap(b=>part(b).chords);
+    const chosen=slots.filter(x=>d.items.has(x));
+    if(!chosen.length||d.items.has(dst.slot))return;
+    const previous=new Map(visibleSlots().map(({node,slot})=>[slot,node.getBoundingClientRect()]));
+    let origins;
+    mutate(()=>{
+      if(chosen.length===1){
+        const order=slots.filter(x=>x!==chosen[0]);
+        order.splice(slots.indexOf(dst.slot),0,chosen[0]);
+        origins=new Map(slots.map((slot,i)=>[slot,order[i]]));
+        moveChord(current,lane,chosen[0],dst.slot);
+        marked.add(dst.slot);
+      }else{
+        const result=moveGroup(current,lane,d.items,dst.index*current.beats*TICKS+dst.slot.at);
+        marked=result.placed;
+        origins=result.origins;
+      }
+      anchor=marked.values().next().value;
+      selected=current.bars.findIndex(b=>part(b).chords.includes(anchor));
+      picked=anchor.at;
+    });
+    if(!motionAllowed())return;
+    for(const {slot,node} of visibleSlots()){
+      const before=previous.get(origins.get(slot));
+      if(!before)continue;
+      const after=node.getBoundingClientRect();
+      const dx=before.left-after.left,dy=before.top-after.top;
+      if(dx||dy)node.animate([{transform:'translate('+dx+'px,'+dy+'px)'},{transform:'none'}],
+        {duration:260,easing:'cubic-bezier(.2,.8,.2,1)'});
+    }
+  }
   root.addEventListener('pointerdown',e=>{
-    if(e.button!==0||e.pointerType==='touch'||!e.target.closest('[data-slot]'))return;
+    if(drag||e.button!==0||e.pointerType==='touch'||!e.target.closest('.st-bars'))return;
     const src=slotAt(e.target);
-    if(src?.slot.c)drag={src,x:e.clientX,y:e.clientY,id:e.pointerId,selected,picked};
+    const moving=e.target.closest('[data-slot]')&&!e.shiftKey&&(src.slot.c||marked.has(src.slot)&&marked.size>1);
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,selected,picked,moving,
+      items:moving&&!marked.has(src.slot)?new Set([src.slot]):new Set(marked),
+      additive:e.ctrlKey||e.metaKey,anchor};
   });
-  root.addEventListener('pointermove',e=>{
-    if(!drag||drag.id!==e.pointerId)return;
-    if(!drag.ghost){
-      if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5)return;
-      root.setPointerCapture(e.pointerId);
-      drag.ghost=document.createElement('div');drag.ghost.className='st-ghost';
-      drag.ghost.textContent=label(drag.src.slot.c);document.body.append(drag.ghost);
-      drag.src.node.classList.add('st-lift');
+  function drawBox(d,x,y){
+    const left=Math.min(x,d.x),top=Math.min(y,d.y);
+    Object.assign(d.ghost.style,{left:left+'px',top:top+'px',width:Math.abs(x-d.x)+'px',height:Math.abs(y-d.y)+'px'});
+    marked=new Set(d.additive?d.items:[]);
+    for(const {node,slot} of visibleSlots()){
+      const rect=node.getBoundingClientRect();
+      if(rect.right>=left&&rect.left<=Math.max(x,d.x)&&rect.bottom>=top&&rect.top<=Math.max(y,d.y))marked.add(slot);
     }
-    drag.ghost.style.transform='translate('+(e.clientX+10)+'px,'+(e.clientY+12)+'px)';
-    const target=document.elementFromPoint(e.clientX,e.clientY);
-    const dst=slotAt(target);
-    drag.hover?.classList.remove('st-target');
-    drag.hover=dst?.node;drag.hover?.classList.add('st-target');
-    const jump=target?.closest('[data-jump]:not(:disabled)');
-    if(jump!==drag.jump){
-      clearTimeout(drag.timer);drag.jump=jump;
-      if(jump)drag.timer=setTimeout(()=>chooseBar(+jump.dataset.jump),500);
+    anchor=marked.values().next().value;
+    paintMarks();
+  }
+  function destination(el){
+    const jump=el?.closest('[data-jump]:not(:disabled)');
+    if(!jump)return slotAt(el);
+    const index=+jump.dataset.jump;
+    return {node:jump,index,slot:part(current.bars[index]).chords[0]};
+  }
+  function dragOver(d,el){
+    const dst=destination(el);
+    if(d.hover===dst?.node)return;
+    clearTimeout(d.timer);
+    d.hover?.classList.remove('st-target');
+    d.hover=dst?.node;
+    d.hover?.classList.add('st-target');
+    const destinationLabel=d.ghost.querySelector('small');
+    destinationLabel.textContent=dst?'Такт '+(dst.index+1):'Перетащите на такт или часть';
+    const len=current.beats*TICKS;
+    const start=dst?Math.min(dst.index*len+dst.slot.at,current.bars.length*len-d.duration):0;
+    for(const {node,index,slot} of visibleSlots()){
+      const at=index*len+slot.at;
+      node.classList.toggle('st-range',!!dst&&d.items.size>1&&at>=start&&at<start+d.duration);
     }
+    if(d.hover?.hasAttribute('data-jump')&&dst.index!==selected){
+      d.timer=setTimeout(()=>{
+        chooseBar(dst.index);
+        for(const {node,slot} of visibleSlots())node.classList.toggle('st-lift',d.items.has(slot));
+      },500);
+    }
+  }
+  window.addEventListener('pointermove',e=>{
+    const d=drag;
+    if(!d||d.id!==e.pointerId)return;
+    if(!d.ghost){
+      if(Math.hypot(e.clientX-d.x,e.clientY-d.y)<5)return;
+      root.setPointerCapture(d.id);
+      d.ghost=document.createElement('div');
+      d.ghost.className=d.moving?'st-ghost':'st-marquee';
+      if(d.moving){
+        const spans=chordSpans(current,lane).filter(x=>d.items.has(x.slot));
+        d.duration=spans.reduce((sum,x)=>sum+x.duration,0);
+        const names=spans.map(x=>label(x.slot.c));
+        d.ghost.textContent=names.slice(0,4).join(' · ')+(names.length>4?'  +'+(names.length-4):'');
+        d.ghost.append(document.createElement('small'));
+        for(const {node,slot} of visibleSlots())node.classList.toggle('st-lift',d.items.has(slot));
+      }
+      document.body.append(d.ghost);
+    }
+    if(!d.moving)return drawBox(d,e.clientX,e.clientY);
+    d.ghost.style.transform='translate('+(e.clientX+12)+'px,'+(e.clientY+14)+'px)';
+    dragOver(d,document.elementFromPoint(e.clientX,e.clientY));
   });
   function endDrag(e){
-    if(!drag)return;
+    if(!drag||e?.pointerId!=null&&e.pointerId!==drag.id)return;
     const d=drag;drag=null;
     clearTimeout(d.timer);
     if(!d.ghost)return;
-    d.ghost.remove();d.hover?.classList.remove('st-target');d.src.node.classList.remove('st-lift');
+    d.ghost.remove();
+    d.hover?.classList.remove('st-target');
+    for(const node of all('.st-lift,.st-range'))node.classList.remove('st-lift','st-range');
     if(root.hasPointerCapture(d.id))root.releasePointerCapture(d.id);
-    const dst=e?.type==='pointerup'&&slotAt(document.elementFromPoint(e.clientX,e.clientY));
-    if(dst&&dst.slot!==d.src.slot)mutate(()=>{
-      moveChord(current,lane,d.src.slot,dst.slot);selected=dst.index;picked=dst.slot.at;
-    });
+    const dropped=e?.type==='pointerup';
+    if(!d.moving){
+      if(!dropped){marked=d.items;anchor=d.anchor;paintMarks();}
+      else if(marked.size){
+        selected=current.bars.findIndex(b=>part(b).chords.includes(anchor));
+        picked=anchor.at;ensureResolution();render();
+      }
+      return;
+    }
+    const dst=dropped&&destination(document.elementFromPoint(e.clientX,e.clientY));
+    if(dst&&!d.items.has(dst.slot))moveSelection(d,dst);
     else if(selected!==d.selected){selected=d.selected;picked=d.picked;ensureResolution();render();}
   }
   window.addEventListener('pointerup',endDrag);
   window.addEventListener('pointercancel',endDrag);
   window.addEventListener('blur',endDrag);
-  window.addEventListener('keydown',e=>{if(e.key==='Escape')endDrag();});
+  window.addEventListener('keydown',e=>{
+    if(e.defaultPrevented||!root.getClientRects().length||$s('dialog[open]')||
+       e.target.closest('input,textarea,select,[contenteditable]'))return;
+    if(e.key==='Escape'){
+      if(drag)endDrag();
+      else{resetMarks();paintMarks();}
+      return;
+    }
+    if(drag||!(e.ctrlKey||e.metaKey)||e.altKey)return;
+    if(e.code==='KeyC'&&marked.size&&!window.getSelection()?.toString())copyChords();
+    else if(e.code==='KeyV'&&chordClip)pasteChords();
+    else if(e.code==='KeyZ')e.shiftKey?restore(redo,undo):restore(undo,redo);
+    else return;
+    e.preventDefault();
+  });
+
   root.addEventListener('keydown',e=>{
     if(e.target.id==='st-go'&&e.key==='Enter')e.target.blur();
   });
   root.addEventListener('click',e=>{
     const b=e.target.closest('button');if(!b)return;
     if(b.dataset.jump!==undefined){chooseBar(+b.dataset.jump);return;}
-    if(b.dataset.lane!==undefined){lane=+b.dataset.lane;ensureResolution();render();return;}
-    if(b.dataset.bar!==undefined){chooseBar(+b.dataset.bar);return;}
+    if(b.dataset.lane!==undefined){resetMarks();lane=+b.dataset.lane;ensureResolution();render();return;}
+    if(b.dataset.bar!==undefined){selectCard(e);return;}
     if(b.dataset.palette){palette=b.dataset.palette;chromatic=current.key;render();return;}
     if(b.dataset.tool){tool=b.dataset.tool;all('[data-tool]').forEach(x=>{x.classList.toggle('selected',x.dataset.tool===tool);x.setAttribute('aria-pressed',x.dataset.tool===tool);});return;}
     if(b.dataset.chord){const [r,k]=b.dataset.chord.split(':');setChord({root:+r,kind:k,name:b.dataset.name});return;}
-    if(b.dataset.cell){const t=+b.dataset.tick;if(b.dataset.cell==='chord'){picked=t;render();return;}
+    if(b.dataset.cell){const t=+b.dataset.tick;if(b.dataset.cell==='chord'){resetMarks();picked=t;render();return;}
       if(b.dataset.cell==='guitar'){const v=fret!==''&&/^[1-6]$/.test(tool)?tool+':'+fret:tool;mutate(()=>bar().guitar[t]=bar().guitar[t]===v?'-':v);}
       else{mutate(()=>whole().drums[b.dataset.drum][t]=(Math.max(1*(whole().drums[b.dataset.drum][t]<0),whole().drums[b.dataset.drum][t])+1)%3);}return;}
     const a=b.dataset.act;
+    if(a==='copychords')return copyChords();
+    if(a==='pastechords')return pasteChords();
+    if(a==='unmark'){resetMarks();paintMarks();return;}
     if(a==='layer'&&current.tracks.length<4)mutate(()=>{
       current.tracks.push(trackInfo('clean'));
       for(const b of current.bars)(b.parts??=[]).push({chords:copy(part(b).chords),guitar:Array(current.beats*8).fill('-')});
@@ -948,7 +1210,7 @@
     if(el.id==='st-title'){const title=v.trim().slice(0,100)||'Без названия';if(title!==current.title){undo.push(copy(current));if(undo.length>40)undo.shift();redo=[];current.title=title;$s('#st-project').selectedOptions[0].textContent=title;$s('[data-act=undo]').disabled=false;$s('[data-act=redo]').disabled=true;}el.value=title;persist();}
     else if(el.id==='st-section')chooseBar(+v);
     else if(el.id==='st-go')chooseBar(bound(Math.round(+v||1),1,current.bars.length)-1);
-    else if(el.id==='st-tab-lane'){lane=+v;ensureResolution();render();}
+    else if(el.id==='st-tab-lane'){resetMarks();lane=+v;ensureResolution();render();}
     else if(el.id==='st-project'){const p=projects.find(p=>p.id===v);if(p)switchProject(p);}
     else if(el.id==='st-bpm')mutate(()=>current.bpm=bound(Math.round(+v||100),30,260));
     else if(el.id==='st-meter')changeMeter(+v);
@@ -1161,7 +1423,7 @@
     versions:()=>projects,
 
     open(){if(!initialized){initialized=true;ensureResolution();}render();},
-    leave(){if(initialized)stop(true);},
+    leave(){endDrag();if(initialized)stop(true);},
     course:{
       notes:NOTES.slice(), tuning:OPEN_MIDI.slice(), tones:Object.fromEntries(Object.entries(SOUNDS).map(([k,v])=>[k,v.name])),
       scale:(key,mode)=>copy(scaleChords(key,mode)), newProject, defaultBar,

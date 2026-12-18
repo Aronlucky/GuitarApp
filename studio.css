@@ -118,7 +118,31 @@
 
 .st-nav[hidden],#st-live[hidden]{display:none}
 
+.st-bars{user-select:none;padding:7px;margin:-7px;cursor:crosshair}
+.st-bars .st-bar{cursor:crosshair}
 .st-bar [data-slot]{cursor:grab;user-select:none}
+.st-clip{margin:12px 0;gap:6px}
+.st-selection{font-size:13px;font-weight:600;color:var(--muted);margin-right:auto}
+.st-clip .st-btn{padding:5px 9px;min-height:32px}
+.st-clip kbd{font:11px var(--mono);color:var(--muted);margin-left:4px}
+.st-bar-segments [data-slot].st-marked{background:var(--accent);color:var(--accent-ink);box-shadow:0 2px 6px #0002}
+.st-marquee{position:fixed;z-index:3000;pointer-events:none;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 15%,transparent);border-radius:4px}
+.st-map button.st-target,.st-nav .st-target,.st-bar:has(.st-target){box-shadow:0 0 0 2px var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--surface))}
+.st-ghost{max-width:80vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-ghost small{display:block;font:12px system-ui;margin-top:3px}
+.st-bar-segments [data-slot].st-range{box-shadow:inset 0 0 0 2px var(--accent)}
+@media(prefers-reduced-motion:no-preference){
+ .st-bar,.st-map button,.st-clip button,.st-bar-segments [data-slot]{transition:background-color .15s,box-shadow .15s,border-color .15s,opacity .14s,transform .15s}
+ .st-bar [data-slot]:hover{transform:translateY(-2px);box-shadow:0 2px 6px #0002}
+ .st-bar:has(.st-target){transform:translateY(-3px)}
+ .st-ghost{animation:st-pickup .15s ease-out}
+ @keyframes st-pickup{from{opacity:.35;scale:.85}to{opacity:1;scale:1}}
+}
+@media(max-width:700px){
+ .st-clip kbd{display:none}
+ .st-selection{width:100%}
+ .st-clip .st-btn{padding:4px 6px;font-size:12px!important}
+}
 .st-bar .st-bar-segments .st-target{outline:2px solid var(--accent);background:var(--surface)}
 .st-lift{opacity:.42}
 .st-ghost{position:fixed;left:0;top:0;z-index:3000;pointer-events:none;background:var(--accent);color:var(--accent-ink);padding:8px 18px;font:700 14px var(--mono);border-radius:8px;box-shadow:0 6px 20px #0003}
