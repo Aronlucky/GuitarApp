@@ -6,7 +6,7 @@ const path = require('node:path');
 const base = path.join(__dirname,'..');
 const src = fs.readFileSync(path.join(base,'studio.js'),'utf8').replace(
   'window.GuitarStudio={',
-  'window.__test={transferParts,moveChord,moveGroup,scaleChords,frets,INTERVALS,SCALES,chord,pc,sanitize,newProject,atChord};window.GuitarStudio={'
+  'window.__test={importLyrics,cleanLyrics,transferParts,moveChord,moveGroup,scaleChords,frets,INTERVALS,SCALES,chord,pc,sanitize,newProject,atChord};window.GuitarStudio={'
 );
 const html=fs.readFileSync(path.join(base,'index.html'),'utf8');
 const chordDefinitions=html.match(/const CHORDS = \{[\s\S]*?\n\};/)[0];
@@ -159,3 +159,27 @@ console.log('PASS: per-bar guitar notes and strums, same-meter timing and meter 
   assert.equal(out.events.at(-1).start+out.events.at(-1).len,out.total);
 }
 console.log('PASS: published song charts retain chord positions and guitar shapes');
+
+// Imported and authored lyrics follow the bar clock, independent of guitar changes.
+{
+  const {importLyrics}=sandbox.window.__test;
+  const p=newProject();
+  p.bars.push({...p.bars[0]});
+  importLyrics(p,{events:[{start:0},{start:2},{start:4}],lines:[
+    {start:0,segs:[{chord:null,text:'Intro'},{chord:'C',beats:2,text:'First',ev:0},{chord:'G',beats:2,text:'Second',ev:1}]},
+    {start:4,segs:[{chord:'C',beats:4,text:'Third',ev:2}]}
+  ]});
+  assert.equal(p.bars[0].lyrics[0].text,'Intro First');
+  assert.equal(p.bars[0].lyrics[1].at,16);
+  assert.equal(p.bars[1].lyrics[0].text,'Third');
+  p.bars[0].lyrics.push({at:5,text:'Between'});
+  const round=sanitize(JSON.parse(JSON.stringify(p)));
+  const out=sandbox.window.GuitarStudio.score(round);
+  assert.equal(out.events[1].start,5/8);
+  assert.equal(out.lines[0].segs[1].text,'Between');
+  assert.equal(out.lines[0].lyric,true);
+  assert.equal(out.lines[1].segs[0].text,'Third');
+  assert.equal(out.total,8);
+  assert.equal(out.events.at(-1).start+out.events.at(-1).len,out.total);
+}
+console.log('PASS: lyric import, timing, serialization and published karaoke');

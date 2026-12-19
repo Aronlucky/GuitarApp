@@ -98,6 +98,30 @@
     const validNote=n&&pc([0,2,4,5,7,9,11]['CDEFGAB'.indexOf(n[0])]+[...n.slice(1)].reduce((a,x)=>a+(x==='♯'?1:-1),0))===c.root;
     return chord(c.root,c.kind,validNote?n:NOTES[c.root]);
   }
+  // Vocal text belongs to song time, independently of the selected guitar or chord.
+  function cleanLyrics(entries,len){
+    const map=new Map();
+    for(const x of Array.isArray(entries)?entries:[]){
+      if(!Number.isInteger(x?.at)||x.at<0||x.at>=len||typeof x.text!=='string'||!x.text.trim())continue;
+      map.set(x.at,[map.get(x.at),x.text.trim()].filter(Boolean).join(' ').slice(0,2000));
+    }
+    return [...map].sort((a,b)=>a[0]-b[0]).map(([at,text])=>({at,text}));
+  }
+  function importLyrics(p,parsed){
+    const len=p.beats*TICKS,total=p.bars.length*len;
+    if(!total)return;
+    for(const ln of parsed.lines||[]){
+      let tick=Math.round(ln.start*TICKS);
+      for(const seg of ln.segs||[]){
+        if(seg.text?.trim()){
+          const t=bound(tick,0,total-1),b=p.bars[Math.floor(t/len)];
+          (b.lyrics??=[]).push({at:t%len,text:seg.text});
+        }
+        if(seg.chord!=null)tick=Math.round(((parsed.events?.[seg.ev]?.start??tick/TICKS)+seg.beats)*TICKS);
+      }
+    }
+    for(const b of p.bars)if(b.lyrics)b.lyrics=cleanLyrics(b.lyrics,len);
+  }
   function sanitize(p){
     if(!p||!Array.isArray(p.bars)||!p.bars.length||p.bars.length>MAX)throw Error('Неверный формат проекта (1–256 тактов).');
     const q=newProject(String(p.title||'Без названия').slice(0,100));
@@ -126,6 +150,7 @@
     }
     q.bars=p.bars.map(b=>{
       const bar=cleanPart(b);
+      const lyrics=cleanLyrics(b?.lyrics,len);if(lyrics.length)bar.lyrics=lyrics;
       if(typeof b?.section==='string'&&b.section.trim())bar.section=b.section.trim().slice(0,60);
       if(Number.isFinite(b?.stretch)&&b.stretch>=.85&&b.stretch<=1.15)bar.stretch=b.stretch;
       if(Number.isInteger(b?.bassNote)&&b.bassNote>=-1&&b.bassNote<=11)bar.bassNote=b.bassNote;
@@ -179,13 +204,13 @@
   function setChord(c){mutate(()=>{const b=bar();b.chords=b.chords.filter(x=>x.at!==picked);b.chords.push({at:picked,c:copy(c)});b.chords.sort((a,b)=>a.at-b.at);});if(c)preview(c);}
   function addBar(c){
     if(current.bars.length>=MAX){toast('Максимум 256 тактов');return;}
-    mutate(()=>{const next=copy(whole());delete next.section;part(next).chords=[{at:0,c:c===undefined?copy(atChord(bar(),0)):copy(c)}];current.bars.splice(selected+1,0,next);selected++;picked=0;});
+    mutate(()=>{const next=copy(whole());delete next.section;delete next.lyrics;part(next).chords=[{at:0,c:c===undefined?copy(atChord(bar(),0)):copy(c)}];current.bars.splice(selected+1,0,next);selected++;picked=0;});
   }
   function duplicateBar(){if(current.bars.length>=MAX)return;mutate(()=>{const next=copy(whole());delete next.section;current.bars.splice(selected+1,0,next);selected++;picked=0;});}
   function moveBar(d){const j=selected+d;if(j<0||j>=current.bars.length)return;mutate(()=>{const a=whole(),b=current.bars[j];
     [a.section,b.section]=[b.section,a.section];
     [current.bars[selected],current.bars[j]]=[b,a];selected=j;});}
-  function changeMeter(n){if(n===current.beats)return;mutate(()=>{current.beats=n;const len=n*8;for(const main of current.bars){for(const b of [main,...main.parts||[]]){b.chords=b.chords.filter(x=>x.at<len);b.guitar=Array.from({length:len},(_,i)=>b.guitar[i]||'-');}const b=main;for(const [k] of DRUMS)b.drums[k]=Array.from({length:len},(_,i)=>b.drums[k][i]||0);}});}
+  function changeMeter(n){if(n===current.beats)return;mutate(()=>{current.beats=n;const len=n*8;for(const main of current.bars){for(const b of [main,...main.parts||[]]){b.chords=b.chords.filter(x=>x.at<len);b.guitar=Array.from({length:len},(_,i)=>b.guitar[i]||'-');}const b=main;if(b.lyrics)b.lyrics=cleanLyrics(b.lyrics.map(x=>({...x,at:Math.min(x.at,len-1)})),len);for(const [k] of DRUMS)b.drums[k]=Array.from({length:len},(_,i)=>b.drums[k][i]||0);}});}
   function guitarPreset(p){
     mutate(()=>{const b=bar(),len=current.beats*8;b.guitar=Array(len).fill('-');
       for(let i=0;i<len;i++){
@@ -340,6 +365,30 @@
     return '<div class="gt-wrap"><div class="gt-staff"><span class="gt-col gt-keys"><b>№</b>'+
       ['e','B','G','D','A','E'].map(n=>'<i>'+n+'</i>').join('')+'</span>'+columns.join('')+'</div></div>';
   }
+  let lyricsOpen=false;
+  function lyricSummary(b){
+    const text=(b.lyrics||[]).map(x=>x.text).join(' ');
+    return text?text.slice(0,90)+(text.length>90?'…':''):'Добавить текст';
+  }
+  function lyricsHTML(){
+    const b=whole(),entries=cleanLyrics(b.lyrics,current.beats*TICKS),byTick=new Map(entries.map(x=>[x.at,x.text]));
+    const ticks=[...new Set([...b.chords.map(x=>x.at),...byTick.keys(),picked])].sort((a,b)=>a-b);
+    return `<details class="st-lyrics" ${lyricsOpen?'open':''}><summary><strong>Текст · такт ${selected+1}</strong><span id="st-lyric-summary">${esc(lyricSummary(b))}</span></summary>
+      <p class="st-small">Введите слова под нужным аккордом. Чтобы добавить текст на другую долю, выберите позицию в строке «Аккорд» ритмической сетки. Текст общий для всех гитар.</p>
+      <div class="st-lyric-fields">${ticks.map(at=>`<label class="st-lyric-field"><span>${esc(label(atChord(b,at)))} <small>· ${(1+at/TICKS).toFixed(3).replace(/\.?0+$/,'')}</small></span><input type="text" data-lyric="${at}" maxlength="2000" value="${esc(byTick.get(at)||'')}" placeholder="Слова…" aria-label="Текст с доли ${1+at/TICKS}"></label>`).join('')}</div>
+      </details>`;
+  }
+  function saveLyric(el){
+    const b=whole(),at=+el.dataset.lyric,text=el.value.trim();
+    const before=(b.lyrics||[]).find(x=>x.at===at)?.text||'';
+    if(before===text)return;
+    undo.push(copy(current));if(undo.length>40)undo.shift();redo=[];
+    const next=cleanLyrics([...(b.lyrics||[]).filter(x=>x.at!==at),{at,text}],current.beats*TICKS);
+    if(next.length)b.lyrics=next;else delete b.lyrics;
+    $s('#st-lyric-summary').textContent=lyricSummary(b);
+    $s('[data-act=undo]').disabled=false;$s('[data-act=redo]').disabled=true;
+    persist();
+  }
   function timelineHTML(){
     const groups=sections(current),g=groups.find(x=>selected<x.end);
     const start=g.start+8*Math.floor((selected-g.start)/8),end=Math.min(start+8,g.end);
@@ -365,7 +414,7 @@
     }).join('')+`</div><div class="st-row st-nav">
       ${btn('add','＋ Такт после '+(selected+1))}
       <select id="st-tab-lane" aria-label="Гитара для табов">${current.tracks.map((tr,i)=>option(i,'Гитара '+(i+1)+' · '+SOUNDS[toneAt(current,whole(),i)].name,lane)).join('')}</select>
-      <b>Табы · такт ${selected+1}</b></div>${tabHTML(current,selected,lane)}`;
+      <b>Табы · такт ${selected+1}</b></div>${tabHTML(current,selected,lane)}${lyricsHTML()}`;
   }
   function paletteHTML(){
     const list=palette==='all'?NOTES.flatMap((n,i)=>Object.keys(QUAL).map(k=>({c:chord(i,k),degree:''}))).filter(x=>x.c.root===Number($s('#st-chromatic')?.value??current.key)):scaleChords(current.key,current.mode,palette==='sevenths');
@@ -393,6 +442,7 @@
     const mapScroll=$s('.st-map')?.scrollLeft||0;
     const gridScroll=$s('.st-scroll')?.scrollLeft||0;
     const b=bar(),c=atChord(b,picked),shape=frets(c),total=clock(current).total;
+    const oldLyrics=$s('.st-lyrics');if(oldLyrics)lyricsOpen=oldLyrics.open;
     root.innerHTML=`
       <div class="st-hero"><div><div class="st-kicker">Guitar Studio</div><h2>Студия песен</h2><div class="muted">Соберите гармонию, придумайте ритм и услышите свою идею.</div></div><div class="st-row">${btn('new','＋ Новый проект')}${btn('import','Импорт JSON')}${btn('publish','В раздел «Песни»','primary')}${btn('export','Экспорт JSON')}${btn('wav','↓ WAV')}</div><input type="file" id="st-import" accept=".json,application/json" class="st-file-input"></div>
       <div class="st-course-entry"><div><strong>🎼 Научиться сочинять музыку</strong><div class="st-small">Интерактивный курс для начинающих: от первых аккордов до своей песни.</div></div><div class="st-row">${btn('melody','♫ Мелодии','primary')}${btn('course','Открыть курс →')}</div></div>
@@ -1182,7 +1232,7 @@
   });
 
   root.addEventListener('keydown',e=>{
-    if(e.target.id==='st-go'&&e.key==='Enter')e.target.blur();
+    if((e.target.id==='st-go'||e.target.dataset.lyric!==undefined)&&e.key==='Enter')e.target.blur();
   });
   root.addEventListener('click',e=>{
     const b=e.target.closest('button');if(!b)return;
@@ -1247,6 +1297,7 @@
   });
   root.addEventListener('change',async e=>{
     const el=e.target,v=el.value;
+    if(el.dataset.lyric!==undefined){saveLyric(el);return;}
     if(el.id==='st-title'){const title=v.trim().slice(0,100)||'Без названия';if(title!==current.title){undo.push(copy(current));if(undo.length>40)undo.shift();redo=[];current.title=title;$s('#st-project').selectedOptions[0].textContent=title;$s('[data-act=undo]').disabled=false;$s('[data-act=redo]').disabled=true;}el.value=title;persist();}
     else if(el.id==='st-section')chooseBar(+v);
     else if(el.id==='st-go')chooseBar(bound(Math.round(+v||1),1,current.bars.length)-1);
@@ -1286,7 +1337,7 @@
     }
     if(e.target.dataset.volume)e.target.nextElementSibling.textContent=e.target.value+'%';});
   // Save title even when the page is closed before focus leaves the input.
-  window.addEventListener('pagehide',()=>{const title=$s('#st-title');if(title)current.title=title.value.trim().slice(0,100)||'Без названия';persist();stop(true);});
+  window.addEventListener('pagehide',()=>{const active=document.activeElement;if(active?.dataset?.lyric!==undefined&&root.contains(active))saveLyric(active);const title=$s('#st-title');if(title)current.title=title.value.trim().slice(0,100)||'Без названия';persist();stop(true);});
   /* The course shares the actual studio model and synthesizer, not a mock player.
      Auditions are isolated from the selected studio project. */
   let courseAudio=null;
@@ -1372,6 +1423,7 @@
       const j=Math.round(x.beat*8),row=p.bars[Math.floor(j/len)]?.drums[x.kind];
       if(row)row[j%len]=-x.vel;
     }
+    importLyrics(p,parsed);
     return p;
   }
   function score(b,n,easy){
@@ -1468,11 +1520,14 @@
         const sec={name:g.name,lines:[],strum:null};out.sections.push(sec);
         for(let i=g.start;i<g.end;i++){
           const start=i*p.beats,ln={segs:[],li:out.lines.length,si:out.sections.length-1,lyric:false,start,end:start+p.beats};
-          const a=part(p.bars[i],lane);
-          for(let j=0;j<a.chords.length;j++){
-            const {at,c}=a.chords[j],beats=((a.chords[j+1]?.at??p.beats*8)-at)/8;
-            const name=label(c),ev={start:start+at/8,len:beats,chord:name,shape:frets(c),strum:null,strumStart:start,li:ln.li,i:out.events.length};
-            ln.segs.push({chord:name,beats,text:'',ev:ev.i});out.events.push(ev);
+          const b=p.bars[i],a=part(b,lane),lyrics=cleanLyrics(b.lyrics,p.beats*TICKS);
+          const textAt=new Map(lyrics.map(x=>[x.at,x.text]));
+          const ticks=[...new Set([...a.chords.map(x=>x.at),...textAt.keys()])].sort((a,b)=>a-b);
+          ln.lyric=lyrics.length>0;
+          for(let j=0;j<ticks.length;j++){
+            const at=ticks[j],c=atChord(a,at),beats=((ticks[j+1]??p.beats*TICKS)-at)/TICKS;
+            const name=label(c),ev={start:start+at/TICKS,len:beats,chord:name,shape:frets(c),strum:null,strumStart:start,li:ln.li,i:out.events.length};
+            ln.segs.push({chord:name,beats,text:textAt.get(at)||'',ev:ev.i});out.events.push(ev);
           }
           out.lines.push(ln);sec.lines.push(ln);
         }

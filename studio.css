@@ -207,3 +207,16 @@
 .ml-pages select{padding:7px;background:var(--surface2);color:var(--text);border:1px solid var(--line);border-radius:8px}
 .ml-pages output{margin-left:auto;color:var(--muted)}
 .ml-bars{row-gap:6px}
+
+/* Optional lyrics editor, kept below the current bar's tablature. */
+.st-lyrics{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.st-lyrics summary{cursor:pointer;display:flex;align-items:center;gap:8px;list-style:none;font-size:13px}
+.st-lyrics summary::-webkit-details-marker{display:none}
+.st-lyrics summary::before{content:'▸';color:var(--muted)}
+.st-lyrics[open] summary::before{content:'▾'}
+.st-lyrics summary strong{white-space:nowrap}
+#st-lyric-summary{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.st-lyric-fields{display:grid;gap:6px;margin-top:8px}
+.st-lyric-field{display:grid;grid-template-columns:minmax(76px,auto) minmax(0,1fr);align-items:center;gap:8px;font-size:13px}
+.st-lyric-field small{color:var(--muted)}
+.st-lyric-field input{min-width:0;width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface2);color:var(--text)}
