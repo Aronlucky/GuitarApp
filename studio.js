@@ -394,7 +394,7 @@
     const gridScroll=$s('.st-scroll')?.scrollLeft||0;
     const b=bar(),c=atChord(b,picked),shape=frets(c),total=clock(current).total;
     root.innerHTML=`
-      <div class="st-hero"><div><div class="st-kicker">Guitar Studio</div><h2>Студия песен</h2><div class="muted">Соберите гармонию, придумайте ритм и услышите свою идею.</div></div><div class="st-row">${btn('new','＋ Новый проект')}${btn('import','Импорт JSON')}${btn('export','Экспорт JSON')}${btn('wav','↓ WAV')}</div><input type="file" id="st-import" accept=".json,application/json" class="st-file-input"></div>
+      <div class="st-hero"><div><div class="st-kicker">Guitar Studio</div><h2>Студия песен</h2><div class="muted">Соберите гармонию, придумайте ритм и услышите свою идею.</div></div><div class="st-row">${btn('new','＋ Новый проект')}${btn('import','Импорт JSON')}${btn('publish','В раздел «Песни»','primary')}${btn('export','Экспорт JSON')}${btn('wav','↓ WAV')}</div><input type="file" id="st-import" accept=".json,application/json" class="st-file-input"></div>
       <div class="st-course-entry"><div><strong>🎼 Научиться сочинять музыку</strong><div class="st-small">Интерактивный курс для начинающих: от первых аккордов до своей песни.</div></div><div class="st-row">${btn('melody','♫ Мелодии','primary')}${btn('course','Открыть курс →')}</div></div>
       <div class="st-panel">
         <div class="st-fields">
@@ -1215,6 +1215,7 @@
     else if(a==='restoreproject')restoreProject();
     else if(a==='copyfrom')showTransfer();
     else if(a==='cancelcopy')$s('#st-transfer').close();
+    else if(a==='publish'){const p=copy(current);p.title=$s('#st-title').value.trim().slice(0,100)||current.title;publishStudioSong(p);}
     else if(a==='new'){const p=newProject();projects.push(p);switchProject(p);}
     else if(a==='import')$s('#st-import').click();
     else if(a==='export')download(JSON.stringify({format:'guitar-studio',version:1,project:current},null,2),filename()+'.json','application/json');
@@ -1461,6 +1462,23 @@
   window.GuitarStudio={
     engine,prepareGuitar,arrange,makeKit,SOUNDS,clock,sections,sectionOptions,tabHTML,highlightTab,
     versions:()=>projects,
+    score(p,lane=0){
+      const out={sections:[],lines:[],events:[],total:p.bars.length*p.beats};
+      for(const g of sections(p)){
+        const sec={name:g.name,lines:[],strum:null};out.sections.push(sec);
+        for(let i=g.start;i<g.end;i++){
+          const start=i*p.beats,ln={segs:[],li:out.lines.length,si:out.sections.length-1,lyric:false,start,end:start+p.beats};
+          const a=part(p.bars[i],lane);
+          for(let j=0;j<a.chords.length;j++){
+            const {at,c}=a.chords[j],beats=((a.chords[j+1]?.at??p.beats*8)-at)/8;
+            const name=label(c),ev={start:start+at/8,len:beats,chord:name,shape:frets(c),strum:null,strumStart:start,li:ln.li,i:out.events.length};
+            ln.segs.push({chord:name,beats,text:'',ev:ev.i});out.events.push(ev);
+          }
+          out.lines.push(ln);sec.lines.push(ln);
+        }
+      }
+      return out;
+    },
 
     open(){if(!initialized){initialized=true;ensureResolution();}render();},
     leave(){endDrag();if(initialized)stop(true);},

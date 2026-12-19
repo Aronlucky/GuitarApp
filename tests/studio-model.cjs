@@ -140,3 +140,22 @@ assert.equal(stretched[1].guitar[10],'U');
 melody[1][12]='D';
 assert.throws(()=>transferParts(source,1,1,2,1,true),/Ноты или удары/);
 console.log('PASS: per-bar guitar notes and strums, same-meter timing and meter conversion');
+
+// Published charts retain fractional beat positions and actual guitar shapes.
+{
+  const {score}=sandbox.window.GuitarStudio;
+  const p=newProject();
+  p.bars[0].section='A';
+  p.bars[0].chords=[{at:0,c:chord(0,'maj')},{at:5,c:null},{at:9,c:chord(2,'min')}];
+  p.bars.push({...p.bars[0],section:'B'});
+  const out=score(p);
+  assert.equal(out.total,8);
+  assert.equal(out.sections.length,2);
+  assert.equal(out.events[1].start,5/8);
+  assert.equal(out.events[1].len,4/8);
+  assert.equal(out.events[1].shape,null);
+  assert.equal(out.events[2].shape.f.length,6);
+  assert.equal(out.events[3].start,4);
+  assert.equal(out.events.at(-1).start+out.events.at(-1).len,out.total);
+}
+console.log('PASS: published song charts retain chord positions and guitar shapes');

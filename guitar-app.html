@@ -575,6 +575,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
         <label class="field">Название<input type="text" id="edName" required></label>
         <label class="field">Исполнитель<input type="text" id="edArtist"></label>
       </div>
+      <p class="hint" id="edStudioHint" hidden>Аранжировка хранится в проекте. Здесь можно изменить название и исполнителя или удалить песню. Музыкальные правки выполняются в студии.</p>
       <div class="grid4">
         <label class="field">BPM<input type="number" id="edBpm" min="30" max="260" step="0.5"></label>
         <label class="field">Долей в такте<input type="number" id="edBpb" min="1" max="12"></label>
@@ -1886,7 +1887,22 @@ let curSong = null;
 let easyIds = store.get('ga.easy.v1', []);
 const isEasy = s => !!(s && s.easy && easyIds.includes(s.id));
 const viewSong = s => isEasy(s) ? Object.assign({}, s, s.easy, { id: s.id }) : s;
-const songLen = s => parseChart(s.chart, s.bpb).total * 60 / s.bpm;
+const songLen = s => s.studioProject
+  ? s.studioProject.bars.reduce((sum,b)=>sum+s.studioProject.beats*60/s.studioProject.bpm*(b.stretch||1),0)
+  : parseChart(s.chart,s.bpb).total*60/s.bpm;
+const songScore = s => s.studioProject?GuitarStudio.score(s.studioProject):parseChart(s.chart,s.bpb);
+function publishStudioSong(project){
+  const existing=songs.find(s=>s.studioProject?.id===project.id);
+  if(existing&&!confirm('Обновить «'+existing.title+'» в разделе «Песни»? Будет сохранена текущая версия студии.'))return false;
+  const snapshot=clone(project);
+  const song={id:existing?.id||'studio-'+(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2)),
+    title:snapshot.title,artist:existing?.artist||'',color:existing?.color||'#0d9488',
+    bpm:snapshot.bpm,bpb:snapshot.beats,capo:0,key:GuitarStudio.course.notes[snapshot.key]+' '+({major:'мажор',minor:'минор',harmonic:'гармонический минор'})[snapshot.mode],
+    studioProject:snapshot,chart:'',strums:[],offset:existing?.offset||0};
+  const list=existing?songs.map(s=>s===existing?song:s):[...songs,song];
+  try{localStorage.setItem('ga.songs.v1',JSON.stringify(list));}catch{toast('Не удалось сохранить песню. Освободите место в хранилище браузера.');return false;}
+  songs=list;renderSongList();openSong(song.id);toast(existing?'Песня обновлена':'Песня добавлена в каталог');return true;
+}
 
 function renderSongList() {
   $('#songCount').textContent = songs.length + ' ' + (songs.length === 1 ? 'песня' : songs.length < 5 ? 'песни' : 'песен');
@@ -1895,7 +1911,7 @@ function renderSongList() {
       <div class="song-art" style="background:${esc(s.color || '#475569')}">${esc((s.title || '?').slice(0, 2))}</div>
       <div class="meta">
         <div class="t">${esc(s.title)}</div>
-        <div class="a">${esc(s.artist || '')}</div>
+        <div class="a">${esc(s.artist || (s.studioProject?'Из студии':''))}</div>
         <div class="chips" style="margin-top:6px">
           <span class="chip"><b>${s.bpm}</b> BPM</span>
           ${s.capo ? `<span class="chip">Капо ${s.capo}</span>` : ''}
@@ -1918,7 +1934,7 @@ function openSong(id, push = true) {
 }
 let chartFs = store.get('ga.fs', 17);
 function renderSong() {
-  const s = viewSong(curSong), p = parseChart(s.chart, s.bpb);
+  const s = viewSong(curSong), p = songScore(s);
   $('#songHead').innerHTML = `
     <div class="song-head"><div><h2>${esc(s.title)}</h2><div class="muted">${esc(s.artist || '')}</div></div></div>
     <div class="chips">
@@ -1926,26 +1942,41 @@ function renderSong() {
       <span class="chip">Размер ${s.bpb}/4</span>
       <span class="chip">${s.capo ? `Каподастр <b>${s.capo}</b> лад` : 'Без каподастра'}</span>
       ${s.key ? `<span class="chip">Тональность ${esc(s.key)}</span>` : ''}
-      <span class="chip">${fmtTime(p.total * 60 / s.bpm)}</span>
+      <span class="chip">${fmtTime(songLen(s))}</span>
     </div>${curSong.easy ? `
     <div class="ver-switch" id="verSwitch"><span class="legend" style="margin:0">Версия:</span>
       <button class="pill-btn${isEasy(curSong) ? '' : ' on'}" data-ver="orig">Оригинал</button>
       <button class="pill-btn${isEasy(curSong) ? ' on' : ''}" data-ver="easy">Упрощённая (без баррэ)</button></div>` : ''}`;
   const hasLyrics = p.lines.some(l => l.lyric);
   $('#pane-chart').innerHTML = `
-    ${hasLyrics ? '' : `<div class="hint"><b>Текст песни.</b> Слова защищены авторским правом, поэтому в приложение не встроены.
+    ${s.studioProject ? '<div class="hint">Сохранённая версия студии. Для изменения аранжировки откройте копию в студии.</div>' : hasLyrics ? '' : `<div class="hint"><b>Текст песни.</b> Слова защищены авторским правом, поэтому в приложение не встроены.
       Нажмите <b>✎</b> вверху и впишите их сразу после аккордов, например <code>[Em7]слова строки [G]продолжение</code> —
       аккорды встанут над нужными слогами, а в режиме игры строки будут подсвечиваться синхронно. Сохраняется на этом устройстве.</div>`}
     <div class="fs-ctl"><button class="pill-btn" data-fs="-1">A−</button><button class="pill-btn" data-fs="1">A+</button></div>
     <div class="chart" id="songChart" style="--fs:${chartFs}px">${chartHTML(p, s.bpb, s.strums)}</div>`;
   songTabsFor(s,p);
-  $('#pane-tone').innerHTML = renderTone(s.tone || '');
+  $('#pane-tone').innerHTML = s.studioProject?s.studioProject.tracks.map((tr,i)=>`<div class="card"><b>Гитара ${i+1}</b><p>${esc(GuitarStudio.SOUNDS[tr.tone].name)} · ${tr.level}%</p><div class="legend">Панорама ${tr.pan} · ${tr.on?'включена':'выключена'}</div></div>`).join('')+ '<div class="card">Бас: '+(s.studioProject.bassStyle==='pick'?'медиатор':'пальцы')+'</div>':renderTone(s.tone || '');
   $('#pane-strum').innerHTML = (s.strums || []).map((st, i) => `
     <div class="card strum-card">
       <div class="head"><b>${i + 1}. ${esc(st.name)}</b><button class="pill-btn" data-listen="${i}">▶ Послушать</button></div>
       ${strumHTML(st.pattern, s.bpb)}
     </div>`).join('') + `<div class="legend">↓ — удар вниз, ↑ — вверх, · — рука проходит мимо струн, × — глушение, цифра — щипок струны (1 — тонкая).
       В разметке песни бой меняется командой {strum: N}.</div>`;
+  if(s.studioProject){
+    const mix=s.studioProject;
+    $('#pane-strum').innerHTML='<p class="hint">Ритм каждой партии сохранён по тактам. Откройте плеер для просмотра с подсветкой.</p>'+
+      GuitarStudio.sections(mix).map(g=>`<details class="card" data-rhythm-start="${g.start}" data-rhythm-end="${g.end}"><summary>${esc(g.name)} · ${g.start+1}–${g.end}</summary><div></div></details>`).join('');
+    for(const detail of $$('#pane-strum details'))detail.ontoggle=()=>{
+      if(detail.open&&!detail.lastElementChild.hasChildNodes()){
+        const start=+detail.dataset.rhythmStart;
+        detail.lastElementChild.innerHTML=mix.bars.slice(start,+detail.dataset.rhythmEnd).map((b,j)=>`<div class="legend">Такт ${start+j+1}</div>${rhythmRows(mix,b)}`).join('');
+      }
+    };
+    const shapes=new Map();
+    for(let i=0;i<mix.tracks.length;i++)for(const e of GuitarStudio.score(mix,i).events)if(e.shape)shapes.set(e.chord+'|'+e.shape.f.join(','),e);
+    $('#pane-chords').innerHTML='<div class="diag-grid">'+[...shapes.values()].map(e=>`<div class="diag"><div class="n">${esc(e.chord)}</div>${diagramSVG(e.shape,84)}</div>`).join('')+'</div>';
+    return;
+  }
   const uniq = [...new Set(p.events.map(e => e.chord).filter(c => c !== '—'))];
   $('#pane-chords').innerHTML = `${s.capo ? `<div class="hint">Формы аккордов указаны относительно каподастра на ${s.capo}-м ладу.</div>` : ''}
     <div class="diag-grid">${uniq.map(c => { const sh = shapeOf(c); return `<${sh && sh.lib ? `button data-chord="${sh.lib}"` : 'div'} class="diag"><div class="n">${esc(c)}</div>${chordSVG(c, 84)}${sh && sh.lib ? '<div class="legend" style="margin:2px 0 0">подробнее ›</div>' : ''}</${sh && sh.lib ? 'button' : 'div'}>`; }).join('')}</div>`;
@@ -1977,9 +2008,9 @@ let songLane=0,songMixId='';
 function songTabsFor(s,parsed){
   const host=$('#pane-tabs'),notes=renderTabs(s.tabs||'');
   songLane=0;songMixId='';
-  const versions=GuitarStudio.versions().filter(p=>p.tracks.length>1&&p.beats===s.bpb&&p.bars.length===Math.ceil(parsed.total/s.bpb));
-  const original=parsed.total&&s.id==='witness'?GuitarStudio.arrange(s,parsed,-1,isEasy(curSong)):null;
-  if(!versions.length&&!(original?.tracks.length>1)){host.innerHTML=notes;return;}
+  const versions=s.studioProject?[]:GuitarStudio.versions().filter(p=>p.tracks.length>1&&p.beats===s.bpb&&p.bars.length===Math.ceil(parsed.total/s.bpb));
+  const original=s.studioProject||(parsed.total&&s.id==='witness'?GuitarStudio.arrange(s,parsed,-1,isEasy(curSong)):null);
+  if(!versions.length&&!s.studioProject&&!(original?.tracks.length>1)){host.innerHTML=notes;return;}
   host.innerHTML=`<div class="st-row st-nav" ${versions.length?'':'hidden'}>
     <select aria-label="Аранжировка для табов" id="songMix"><option value="">По песне</option>
     ${versions.map((p,i)=>`<option value="${i}">${esc(p.title)} · ${p.tracks.length} гит.</option>`).join('')}</select>
@@ -1990,14 +2021,14 @@ function songTabsFor(s,parsed){
     const mix=source.value===''?original:versions[+source.value];
     songMixId=source.value===''?'':mix.id;
     const parts=$('#songParts');
-    if(!mix||mix.tracks.length<2){parts.innerHTML=notes;return;}
+    if(!mix||(!s.studioProject&&mix.tracks.length<2)){parts.innerHTML=notes;return;}
     const groups=GuitarStudio.sections(mix);
     parts.innerHTML=`<div class="st-row st-nav" id="songLanes">
       ${mix.tracks.map((_,i)=>`<button class="pill-btn" data-part="${i}">Гитара ${i+1}</button>`).join('')}
       <select aria-label="Часть песни" id="songSection">${GuitarStudio.sectionOptions(groups,0)}</select>
       </div><div class="legend">Сверху тонкая струна. Цифры обозначают лады, × — глушение. Выбор партии не меняет звук.</div>
       <div id="songScore"></div>
-      <details class="card"><summary>Авторские табы и пояснения</summary>${notes}</details>`;
+      ${s.studioProject?'':`<details class="card"><summary>Авторские табы и пояснения</summary>${notes}</details>`}`;
     const select=$('#songSection');
     function draw(){
       const g=groups.find(x=>x.start===+select.value);
@@ -2100,6 +2131,10 @@ function openEditor(song) {
   $('#edTone').value = song.tone || '';
   $('#edDelete').hidden = isNew;
   $('#edReset').hidden = isNew || !DEFAULT_SONGS.some(d => d.id === song.id);
+  const fromStudio=!!song.studioProject;
+  $('#edStudioHint').hidden=!fromStudio;
+  for(const field of ['edBpm','edBpb','edCapo','edKey','edChart','edStrums','edTabs','edDrums','edTone'])
+    $('#'+field).disabled=fromStudio;
   editor.showModal();
 }
 $('#editBtn').onclick = () => curSong && openEditor(curSong);
@@ -2115,6 +2150,10 @@ $('#edSave').onclick = () => {
   if (!name) { $('#edName').focus(); toast('Введите название'); return; }
   s.title = name;
   s.artist = $('#edArtist').value.trim();
+  if(s.studioProject){
+    s.studioProject.title=name;
+    saveSongs();editor.close();renderSongList();renderSong();toast('Сохранено');return;
+  }
   s.bpm = clamp(parseFloat($('#edBpm').value) || 100, 30, 260);
   s.bpb = clamp(parseInt($('#edBpb').value, 10) || 4, 1, 12);
   s.capo = clamp(parseInt($('#edCapo').value, 10) || 0, 0, 12);
@@ -2721,17 +2760,17 @@ function startMix(){
 }
 function loadMix(){
   const v=$('#pMix').value;
-  lastStrumKey='';P.custom=v!=='';
-  P.mix=P.custom?clone(GuitarStudio.versions()[+v]):GuitarStudio.arrange(P.song,P.parsed,P.strumSel,isEasy(P.base));
+  lastStrumKey='';P.custom=!!P.song.studioProject||v!=='';
+  P.mix=P.song.studioProject?clone(P.song.studioProject):P.custom?clone(GuitarStudio.versions()[+v]):GuitarStudio.arrange(P.song,P.parsed,P.strumSel,isEasy(P.base));
   P.mix.bpm=P.song.bpm;P.timeline=GuitarStudio.clock(P.mix);
   $('#pTotal').textContent=fmtTime(beatTime(P.parsed.total));
   $('#pStrumSel').disabled=P.custom;
   $('#pRing').value=P.mix.ring;$('#pRingValue').textContent=P.mix.ring+'%';
-  $('#pTabChoice').hidden=P.mix.tracks.length<2;
+  $('#pTabChoice').hidden=!P.song.studioProject&&P.mix.tracks.length<2;
   const tabs=$('#pTabLane');
   tabs.innerHTML='<option value="-1">Бой · все гитары</option>'+P.mix.tracks.map((_,i)=>'<option value="'+i+'">Табы · гитара '+(i+1)+'</option>').join('');
   if(P.tabLane>=P.mix.tracks.length)P.tabLane=0;
-  tabs.value=P.mix.tracks.length>1?P.tabLane:-1;
+  tabs.value=P.song.studioProject||P.mix.tracks.length>1?P.tabLane:-1;
   tabs.onchange=()=>{P.tabLane=+tabs.value;lastStrumKey='';updateUI(pPos(),true);};
   $('#pLayers').innerHTML=P.mix.tracks.map((tr,i)=>'<label class="toggle"><input type="checkbox" data-gtr="'+i+'" '+(tr.on?'checked':'')+'> Гитара '+(i+1)+'</label>').join('');
   $('#pBank').textContent='Загрузка инструментов…';
@@ -2759,7 +2798,7 @@ $('#pLayers').onchange=e=>{
   P.mix.tracks[+e.target.dataset.gtr].on=e.target.checked;if(P.playing)startMix();
 };
 $('#toStudio').onclick=()=>{
-  const s=viewSong(curSong),p=GuitarStudio.arrange(s,parseChart(s.chart,s.bpb),-1,isEasy(s));
+  const s=viewSong(curSong),p=s.studioProject?clone(s.studioProject):GuitarStudio.arrange(s,parseChart(s.chart,s.bpb),-1,isEasy(s));
   if(P.base===curSong&&!P.custom&&P.mix)p.ring=P.mix.ring;
   try{
     GuitarStudio.course.addProject(p);history.pushState({v:'studio'},'');show('studio');
@@ -2770,7 +2809,7 @@ function openPlay() {
   const s = viewSong(curSong); if (!s) return;
   mStop();
   P.tabLane=songLane;
-  P.song = s; P.base = curSong; P.parsed = parseChart(s.chart, s.bpb);
+  P.song = s; P.base = curSong; P.parsed = songScore(s);
   P.pausedPos = 0; P.curEv = -2; P.curLine = -2; P.playing = false; P.strumSel = -1;
   $('#pTitle').innerHTML = `${esc(s.title)} <span>· ${esc(s.artist || '')}${s.capo ? ` · капо ${s.capo}` : ''}</span>`;
   $('#pChart').innerHTML = chartHTML(P.parsed, s.bpb, s.strums);
@@ -2782,7 +2821,7 @@ function openPlay() {
     (s.strums || []).map((st, i) => `<option value="${i}">${i + 1}. ${esc(st.name)}</option>`).join('');
   P.drumStyle = -1;
   P.dtab = s.drumTab ? parseDrumTab(s.drumTab) : null; P.dPtr = 0;
-  const songDrums = s.id==='witness'&&s.ver===5?'по разделам':P.dtab && P.dtab.hits.length ? 'партия из табулатуры' : (DRUM_STYLES[s.drumStyle || 0] || DRUM_STYLES[0]).name;
+  const songDrums = s.studioProject?'из студии':s.id==='witness'&&s.ver===5?'по разделам':P.dtab && P.dtab.hits.length ? 'партия из табулатуры' : (DRUM_STYLES[s.drumStyle || 0] || DRUM_STYLES[0]).name;
   $('#pDrumSel').innerHTML = `<option value="-1">По песне (${esc(songDrums)})</option>` +
     DRUM_STYLES.map((d, i) => `<option value="${i}">${esc(d.name)}</option>`).join('');
   $('#pRates').innerHTML = RATES.map(r => `<button data-r="${r}">${Math.round(r * 100)}%</button>`).join('');
@@ -2794,8 +2833,9 @@ function openPlay() {
   document.body.style.overflow = 'hidden';
   history.pushState({ v: 'play' }, '');
   listenToken++;audition?.stop();
-  if(!P.metronomeChosen){P.click=s.id!=='witness';$('#pClick').classList.toggle('on',P.click);}
-  $('#pMix').innerHTML='<option value="">По песне</option>'+GuitarStudio.versions().map((p,i)=>p.beats===s.bpb&&p.bars.length===Math.ceil(P.parsed.total/s.bpb)?'<option value="'+i+'">'+esc(p.title)+' · '+(i+1)+'</option>':'').join('');
+  if(!P.metronomeChosen){P.click=!s.studioProject&&s.id!=='witness';$('#pClick').classList.toggle('on',P.click);}
+  $('#pMix').disabled=!!s.studioProject;
+  $('#pMix').innerHTML='<option value="">По песне</option>'+(s.studioProject?'':GuitarStudio.versions().map((p,i)=>p.beats===s.bpb&&p.bars.length===Math.ceil(P.parsed.total/s.bpb)?'<option value="'+i+'">'+esc(p.title)+' · '+(i+1)+'</option>':'').join(''));
   const savedMix=GuitarStudio.versions().findIndex(p=>p.id===songMixId);
   if(savedMix>=0)$('#pMix').value=savedMix;
   loadMix();
@@ -2956,7 +2996,7 @@ function updateUI(pos, force) {
   if (pos < 0) {
     $('#pChord').innerHTML = `<span class="countin">${Math.ceil(-pos)}</span>`;
     $('#pNext').innerHTML = 'Отсчёт… первый аккорд: <b>' + esc(ev[0] ? ev[0].chord : '—') + '</b>';
-    if (P.curEv !== -1) { P.curEv = -1; $('#pDiag').innerHTML = ev[0] ? chordSVG(ev[0].chord, 92) : ''; setActiveSeg(-1); renderKaraoke(0, true); }
+    if (P.curEv !== -1) { P.curEv = -1; $('#pDiag').innerHTML = ev[0] ? (s.studioProject&&ev[0].shape?diagramSVG(ev[0].shape,92):chordSVG(ev[0].chord,92)) : ''; setActiveSeg(-1); renderKaraoke(0, true); }
     renderStrumBar(ev[0], -1);
     return;
   }
@@ -2965,7 +3005,7 @@ function updateUI(pos, force) {
     if (e) {
       const cur = $('#pChord');
       cur.textContent = e.chord; cur.classList.remove('pulse'); void cur.offsetWidth; cur.classList.add('pulse');
-      $('#pDiag').innerHTML = e.shape ? chordSVG(e.chord, 92) : '';
+      $('#pDiag').innerHTML = e.shape ? (s.studioProject?diagramSVG(e.shape,92):chordSVG(e.chord,92)) : '';
       $('#pSec').textContent = P.parsed.sections[P.parsed.lines[e.li].si].name || '';
     } else {
       $('#pChord').textContent = idx >= ev.length ? 'Конец' : '—';
@@ -2990,10 +3030,17 @@ function updateUI(pos, force) {
   renderStrumBar(e, pos);
 }
 function plural(n, a, b, c) { const m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? a : m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20) ? b : c; }
+function rhythmRows(mix,b){
+  return [b,...b.parts||[]].map((a,i)=>{
+        const step=a.guitar.some((v,j)=>v!=='-'&&j%2)?1:a.guitar.some((v,j)=>v!=='-'&&j%4)?2:4;
+        const cells=a.guitar.filter((_,j)=>j%step===0);
+        return '<div class="legend">Гитара '+(i+1)+' · '+esc(GuitarStudio.SOUNDS[a.tone||mix.tracks[i].tone].name)+'</div><div class="strum" style="grid-template-columns:repeat('+cells.length+',minmax(24px,1fr));overflow:auto">'+cells.map((v,j)=>'<div class="s" data-t="'+(j*step)+'" data-step="'+step+'"><span class="g p" style="font-size:12px">'+esc(({D:'↓',U:'↑',d:'⇣',u:'⇡',B:'Б',x:'×','-':'·'})[v]||v)+'</span></div>').join('')+'</div>';
+      }).join('');
+}
 function renderStrumBar(e, pos) {
   if(P.mix&&(P.custom||P.song.id==='witness'&&P.strumSel<0)){
     const len=P.song.bpb*8,index=Math.max(0,Math.floor(pos/P.song.bpb)),b=P.mix.bars[index];if(!b)return;
-    if(P.mix.tracks.length>1&&P.tabLane>=0){
+    if((P.song.studioProject||P.mix.tracks.length>1)&&P.tabLane>=0){
       const id='tab-'+index+'-'+P.tabLane;
       if(lastStrumKey!==id){
         $('#pStrum').innerHTML=GuitarStudio.tabHTML(P.mix,index,P.tabLane);
@@ -3004,11 +3051,7 @@ function renderStrumBar(e, pos) {
     }
     const id='mix-'+index;
     if(lastStrumKey!==id){
-      $('#pStrum').innerHTML=[b,...b.parts||[]].map((a,i)=>{
-        const step=a.guitar.some((v,j)=>v!=='-'&&j%2)?1:a.guitar.some((v,j)=>v!=='-'&&j%4)?2:4;
-        const cells=a.guitar.filter((_,j)=>j%step===0);
-        return '<div class="legend">Гитара '+(i+1)+' · '+esc(GuitarStudio.SOUNDS[a.tone||P.mix.tracks[i].tone].name)+'</div><div class="strum" style="grid-template-columns:repeat('+cells.length+',minmax(24px,1fr));overflow:auto">'+cells.map((v,j)=>'<div class="s" data-t="'+(j*step)+'" data-step="'+step+'"><span class="g p" style="font-size:12px">'+esc(({D:'↓',U:'↑',d:'⇣',u:'⇡',B:'Б',x:'×','-':'·'})[v]||v)+'</span></div>').join('')+'</div>';
-      }).join('');
+      $('#pStrum').innerHTML=rhythmRows(P.mix,b);
       lastStrumKey=id;
     }
     const tick=Math.floor(pos*8)%len;
@@ -3135,7 +3178,7 @@ mSetBpm(M.bpm); mDots();
 renderSongList();
 history.replaceState({ v: 'songs' }, '');
 </script>
-<script src="studio.js?v=26"></script>
+<script src="studio.js?v=27"></script>
 <script src="melody.js?v=23"></script>
 <script src="course.js?v=20"></script>
 </body>
