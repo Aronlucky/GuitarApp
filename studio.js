@@ -122,6 +122,31 @@
     }
     for(const b of p.bars)if(b.lyrics)b.lyrics=cleanLyrics(b.lyrics,len);
   }
+  // A custom bass line is monophonic. Positions and durations use the same grid as drums.
+  function cleanBassLine(entries,len){
+    const map=new Map();
+    for(const x of Array.isArray(entries)?entries:[]){
+      if(Number.isInteger(x?.at)&&x.at>=0&&x.at<len&&Number.isInteger(x.n)&&x.n>=28&&x.n<=64){
+        map.set(x.at,{at:x.at,n:x.n,d:bound(Math.round(Number(x.d)||4),1,len-x.at),v:Number.isFinite(x.v)?bound(x.v,.1,1.5):1});
+      }
+    }
+    const notes=[...map.values()].sort((a,b)=>a.at-b.at);
+    notes.forEach((x,i)=>x.d=Math.min(x.d,(notes[i+1]?.at??len)-x.at));
+    return notes;
+  }
+  function bassLineText(b){return (b.bassLine||[]).map(x=>[x.at+1,NOTES[x.n%12].replace('♯','#').replace('♭','b')+(Math.floor(x.n/12)-1),x.d,x.v].join(':')).join(' ')}
+  function parseBassLine(s,len){
+    if(!s.trim())return [];
+    const result=[];
+    for(const token of s.trim().split(/\s+/)){
+      const m=token.match(/^(\d+):([A-G])([#b]?)(\d):([1-9]\d*)(?::(\d+(?:\.\d+)?))?$/i);
+      if(!m)throw Error('Формат баса: 1:A2:4 5:C3:4');
+      const n=(+m[4]+1)*12+({C:0,D:2,E:4,F:5,G:7,A:9,B:11})[m[2].toUpperCase()]+(m[3]==='#'?1:m[3]==='b'?-1:0);
+      if(+m[1]<1||+m[1]>len||n<28||n>64)throw Error('Нота баса или позиция вне диапазона');
+      result.push({at:+m[1]-1,n,d:+m[5],v:m[6]?+m[6]:1});
+    }
+    return cleanBassLine(result,len);
+  }
   function sanitize(p){
     if(!p||!Array.isArray(p.bars)||!p.bars.length||p.bars.length>MAX)throw Error('Неверный формат проекта (1–256 тактов).');
     const q=newProject(String(p.title||'Без названия').slice(0,100));
@@ -154,6 +179,7 @@
       if(typeof b?.section==='string'&&b.section.trim())bar.section=b.section.trim().slice(0,60);
       if(Number.isFinite(b?.stretch)&&b.stretch>=.85&&b.stretch<=1.15)bar.stretch=b.stretch;
       if(Number.isInteger(b?.bassNote)&&b.bassNote>=-1&&b.bassNote<=11)bar.bassNote=b.bassNote;
+      if(Array.isArray(b?.bassLine))bar.bassLine=cleanBassLine(b.bassLine,len);
       bar.parts=q.tracks.slice(1).map((_,i)=>{const {drums,...a}=cleanPart(b?.parts?.[i]);return a;});
       for(const [k] of DRUMS)bar.drums[k]=Array.from({length:len},(_,i)=>([1,2].includes(b?.drums?.[k]?.[i])||(Number.isFinite(b?.drums?.[k]?.[i])&&b.drums[k][i]<0&&b.drums[k][i]>=-1.5))?b.drums[k][i]:0);
       return bar;
@@ -210,7 +236,7 @@
   function moveBar(d){const j=selected+d;if(j<0||j>=current.bars.length)return;mutate(()=>{const a=whole(),b=current.bars[j];
     [a.section,b.section]=[b.section,a.section];
     [current.bars[selected],current.bars[j]]=[b,a];selected=j;});}
-  function changeMeter(n){if(n===current.beats)return;mutate(()=>{current.beats=n;const len=n*8;for(const main of current.bars){for(const b of [main,...main.parts||[]]){b.chords=b.chords.filter(x=>x.at<len);b.guitar=Array.from({length:len},(_,i)=>b.guitar[i]||'-');}const b=main;if(b.lyrics)b.lyrics=cleanLyrics(b.lyrics.map(x=>({...x,at:Math.min(x.at,len-1)})),len);for(const [k] of DRUMS)b.drums[k]=Array.from({length:len},(_,i)=>b.drums[k][i]||0);}});}
+  function changeMeter(n){if(n===current.beats)return;mutate(()=>{current.beats=n;const len=n*8;for(const main of current.bars){for(const b of [main,...main.parts||[]]){b.chords=b.chords.filter(x=>x.at<len);b.guitar=Array.from({length:len},(_,i)=>b.guitar[i]||'-');}const b=main;if(b.bassLine)b.bassLine=cleanBassLine(b.bassLine,len);if(b.lyrics)b.lyrics=cleanLyrics(b.lyrics.map(x=>({...x,at:Math.min(x.at,len-1)})),len);for(const [k] of DRUMS)b.drums[k]=Array.from({length:len},(_,i)=>b.drums[k][i]||0);}});}
   function guitarPreset(p){
     mutate(()=>{const b=bar(),len=current.beats*8;b.guitar=Array(len).fill('-');
       for(let i=0;i<len;i++){
@@ -498,6 +524,7 @@
           <p class="st-help">У каждой гитары свои аккорды, ритм и звук. Барабаны общие. Для мелодии выберите номер струны и лад. Запись 3:7 означает седьмой лад третьей струны.</p>
           <label class="st-field">Бас-гитара<select id="bassStyle">${option('finger','Пальцами',bassStyle(current))}${option('pick','Медиатором',bassStyle(current))}</select></label>
           <label class="st-field">Бас в этом такте<select id="bassNote">${option('','По аккордам',whole().bassNote??'')}${option(-1,'Пауза',whole().bassNote)}${NOTES.map((n,i)=>option(i,n,whole().bassNote)).join('')}</select></label>
+          <label class="st-field st-grow">Своя партия баса <input id="bassLine" placeholder="Авто · по аккордам" value="${esc(bassLineText(whole()))}" title="Позиция:нота:длительность:акцент. 1:A2:4:1 5:C3:4:0.8. Позиции от 1, четверть = 8 клеток. Пусто = авто."></label>
           <label class="st-field">Лад для одиночных нот<select id="fret">${option('','По аккорду',fret)}${Array.from({length:25},(_,i)=>option(i,i,fret)).join('')}</select></label>
           <div class="st-small">Инструмент рисования гитары</div><div class="st-tools">${TOOLS.map(([v,n,t])=>`<button class="st-btn st-tool ${tool===v?'selected':''}" data-tool="${v}" title="${esc(t)}" aria-label="${esc(t)}" aria-pressed="${tool===v}">${n}</button>`).join('')}</div>
           <div class="st-scroll" tabindex="0" aria-label="Ритмическая сетка">${gridHTML()}</div>
@@ -779,39 +806,46 @@
     function drum(k,t,velocity){kit(k,t,velocity<0?-velocity:velocity===2?1:.69);}
     const bassBank=samples?.rhythm?.[bassStyle(project)];
     let lastBass=-1,repeat=0;
-    function bass(c,t,j,beat){
+    const bassCut=ac.createBiquadFilter(),bassBody=ac.createBiquadFilter(),bassAttack=ac.createBiquadFilter();
+    bassCut.type='highpass';bassCut.frequency.value=55;bassCut.Q.value=.7;
+    bassBody.type='peaking';bassBody.frequency.value=230;bassBody.Q.value=.85;bassBody.gain.value=2;
+    bassAttack.type='peaking';bassAttack.frequency.value=1150;bassAttack.Q.value=.85;bassAttack.gain.value=4.5;
+    bassCut.connect(bassBody);bassBody.connect(bassAttack);bassAttack.connect(buses.bass);
+    function bass(c,t,j,beat,event=null){
       if(!c)return;
-      const m=28+pc(c.root-4);
+      const m=event?event.n:28+pc(c.root-4);
+      const target=event?bassCut:buses.bass;
+      const velocity=event?event.v:1;
       if(bassBank){
         const src=ac.createBufferSource(),g=ac.createGain();
         repeat=lastBass===m?repeat+1:0;lastBass=m;
         // Alternate adjacent recorded attacks, transposed back to the same pitch.
-        const index=m-28;
+        const index=Math.min(11,m-28);
         const shift=repeat%2===0?0:index===0?1:index===11?-1:repeat%4===1?1:-1;
         src.buffer=bassBank[index+shift];
-        src.playbackRate.value=2**(-shift/12);
+        src.playbackRate.value=2**((m-28-index-shift)/12);
         const skip=repeat%2 ? .001 : 0;
-        const level=.91*(j===0?1.06:j%16?.91:1)*(.98+Math.random()*.04);
+        const level=.91*velocity*(event?1.12:1)*(j===0?1.06:j%16?.91:1)*(.98+Math.random()*.04);
         const length=Math.min((src.buffer.duration-skip)/src.playbackRate.value-.01,beat*(repeat%2?.94:.99));
         const release=Math.min(.092,length*.24);
         g.gain.setValueAtTime(0,t);
         g.gain.linearRampToValueAtTime(level,t+(skip?.0035:.001));
         g.gain.setValueAtTime(level,t+length-release);
         g.gain.linearRampToValueAtTime(0,t+length);
-        src.connect(g);g.connect(buses.bass);track(src,t,t+length,skip);
+        src.connect(g);g.connect(target);track(src,t,t+length,skip);
         return;
       }
       const src=ac.createOscillator(),g=ac.createGain();src.type='triangle';
-      const hz=440*2**((m-69)/12),dur=Math.min(.8,60/project.bpm*.96);
+      const hz=440*2**((m-69)/12),dur=Math.min(.8,beat*.96);
       src.frequency.setValueAtTime(hz*1.024,t);src.frequency.exponentialRampToValueAtTime(hz,t+.028);
-      g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(.32,t+.006);
+      g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(.32*velocity,t+.006);
       g.gain.exponentialRampToValueAtTime(.13,t+dur*.78);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
-      src.connect(g);g.connect(buses.bass);track(src,t,t+dur+.01);
+      src.connect(g);g.connect(target);track(src,t,t+dur+.01);
       const overtone=ac.createOscillator(),pick=ac.createGain();
       overtone.frequency.value=hz*2.002;pick.gain.setValueAtTime(.0001,t);
       pick.gain.linearRampToValueAtTime(.105,t+.003);
       pick.gain.exponentialRampToValueAtTime(.0001,t+dur*.91);
-      overtone.connect(pick);pick.connect(buses.bass);track(overtone,t,t+dur);}
+      overtone.connect(pick);pick.connect(target);track(overtone,t,t+dur);}
     function tick(i,t,strings=true,drums=true,bassOn=true){
       const len=project.beats*8,b=project.bars[Math.floor(i/len)],j=i%len;if(!b)return;
       if(strings&&project.enabled.guitar)states.forEach((state,l)=>{
@@ -830,7 +864,13 @@
         if(a.guitar[j]!=='-'&&project.tracks?.[l]?.on!==false)guitar(c,a.guitar[j],t+l*.003,l,sound);
       });
       if(drums&&project.enabled.drums)for(const [k] of DRUMS)if(b.drums[k][j])drum(k,t,b.drums[k][j]);
-      if(bassOn&&project.enabled.bass&&j%8===0&&b.bassNote!==-1)bass(b.bassNote==null?atChord(b,j):{root:b.bassNote},t,j,60/project.bpm*(b.stretch||1));
+      if(bassOn&&project.enabled.bass){
+        const beat=60/project.bpm*(b.stretch||1);
+        if(Array.isArray(b.bassLine)){
+          const event=b.bassLine.find(x=>x.at===j);
+          if(event)bass({root:event.n%12},t,j,beat*event.d/8,event);
+        }else if(j%8===0&&b.bassNote!==-1)bass(b.bassNote==null?atChord(b,j):{root:b.bassNote},t,j,beat);
+      }
     }
     function stopEngine(){const now=ac.currentTime;master.gain.cancelScheduledValues(now);master.gain.setTargetAtTime(0,now,.009);for(const s of sources){try{s.stop(now+.04)}catch{}}setTimeout(()=>{master.disconnect();compressor.disconnect();},90);}
     return {tick,guitar,drum,buses,stop:stopEngine,setRing(v){ring=bound(v,0,100);}};
@@ -1308,7 +1348,11 @@
     else if(el.id==='st-key')mutate(()=>{current.key=+v;chromatic=+v;});
     else if(el.id==='st-mode')mutate(()=>current.mode=v);
     else if(el.id==='bassStyle')mutate(()=>current.bassStyle=v);
-    else if(el.id==='bassNote')mutate(()=>{if(v==='')delete whole().bassNote;else whole().bassNote=+v;});
+    else if(el.id==='bassNote')mutate(()=>{delete whole().bassLine;if(v==='')delete whole().bassNote;else whole().bassNote=+v;});
+    else if(el.id==='bassLine'){
+      try{const notes=parseBassLine(v,current.beats*TICKS);mutate(()=>{if(notes.length)whole().bassLine=notes;else delete whole().bassLine;});}
+      catch(err){alert(err.message);el.value=bassLineText(whole());}
+    }
     else if(el.id==='fret')fret=v;
     else if(el.id==='audible')mutate(()=>current.tracks[lane].on=el.checked);
     else if(el.id==='level'||el.id==='pan')mutate(()=>current.tracks[lane][el.id]=bound(+v,el.id==='pan'?-100:0,100));

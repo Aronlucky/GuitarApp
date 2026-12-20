@@ -6,7 +6,7 @@ const path = require('node:path');
 const base = path.join(__dirname,'..');
 const src = fs.readFileSync(path.join(base,'studio.js'),'utf8').replace(
   'window.GuitarStudio={',
-  'window.__test={importLyrics,cleanLyrics,transferParts,moveChord,moveGroup,scaleChords,frets,INTERVALS,SCALES,chord,pc,sanitize,newProject,atChord};window.GuitarStudio={'
+  'window.__test={cleanBassLine,parseBassLine,bassLineText,importLyrics,cleanLyrics,transferParts,moveChord,moveGroup,scaleChords,frets,INTERVALS,SCALES,chord,pc,sanitize,newProject,atChord};window.GuitarStudio={'
 );
 const html=fs.readFileSync(path.join(base,'index.html'),'utf8');
 const chordDefinitions=html.match(/const CHORDS = \{[\s\S]*?\n\};/)[0];
@@ -183,3 +183,18 @@ console.log('PASS: published song charts retain chord positions and guitar shape
   assert.equal(out.events.at(-1).start+out.events.at(-1).len,out.total);
 }
 console.log('PASS: lyric import, timing, serialization and published karaoke');
+// Custom bass remains optional and survives project import/export.
+{
+  const {cleanBassLine,parseBassLine,bassLineText}=sandbox.window.__test;
+  const p=newProject();
+  assert.equal(sanitize(p).bars[0].bassLine,undefined);
+  p.bars[0].bassLine=parseBassLine('1:A2:8:1.2 5:C3:4:0.8 29:E3:8',32);
+  assert.equal(p.bars[0].bassLine[0].n,45);
+  assert.equal(p.bars[0].bassLine[0].d,4);
+  assert.equal(p.bars[0].bassLine[2].d,4);
+  assert.deepEqual(parseBassLine(bassLineText(p.bars[0]),32),p.bars[0].bassLine);
+  assert.deepEqual(sanitize(JSON.parse(JSON.stringify(p))).bars[0].bassLine,p.bars[0].bassLine);
+  assert.equal(cleanBassLine([{at:0,n:100,d:4}],32).length,0);
+  assert.throws(()=>parseBassLine('33:A2:4',32));
+  console.log('PASS: independent bass notes, duration, dynamics and legacy compatibility');
+}
