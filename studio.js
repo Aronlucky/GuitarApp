@@ -171,6 +171,7 @@
       bar.chords=[...map].sort((a,b)=>a[0]-b[0]).map(([at,c])=>({at,c}));
       bar.guitar=Array.from({length:len},(_,i)=>validActions.has(b?.guitar?.[i])||noteCode(b?.guitar?.[i])?b.guitar[i]:'-');
       if(Object.hasOwn(SOUNDS,b?.tone))bar.tone=b.tone;
+      if(Number.isFinite(b?.mixGain)&&b.mixGain!==1)bar.mixGain=bound(b.mixGain,0,3);
       return bar;
     }
     q.bars=p.bars.map(b=>{
@@ -518,6 +519,7 @@
           <div class="st-fields">
             <label class="st-field st-grow">Звук в такте ${selected+1}<select id="barTone">${option('','Основной · '+SOUNDS[tr.tone].name,b.tone||'')}${Object.entries(SOUNDS).map(([k,v])=>option(k,v.name,b.tone)).join('')}</select></label>
             <label class="st-field">Уровень, %<input type="number" id="level" min="0" max="100" value="${tr.level}"></label>
+            <label class="st-field" title="100% = обычный уровень дорожки">Уровень в такте, %<input type="number" id="barMixGain" min="0" max="300" step="5" value="${Math.round((b.mixGain??1)*100)}"></label>
             <label class="st-field">Панорама −100…100<input type="number" id="pan" min="-100" max="100" value="${tr.pan}"></label>
             <label><input type="checkbox" id="audible" ${tr.on?'checked':''}> Слышно</label>
           </div>
@@ -657,8 +659,8 @@
     let ring=project.ring??75;
     const sources=new Set(),chains=new Map(),states=(project.tracks||[trackInfo(project.tone)]).map(tr=>{
       const pan=ac.createStereoPanner(),gain=ac.createGain();pan.pan.value=tr.pan/100;gain.gain.value=tr.on?tr.level/85:0;
-      gain.connect(pan);pan.connect(buses.guitar);
-      return {gain,voice:Array(6).fill(null),last:null,count:0};
+      gain.connect(pan);pan.connect(buses.guitar);gain.mixLevel=gain.gain.value;
+      return {gain,baseGain:gain.gain.value,mixGain:1,voice:Array(6).fill(null),last:null,count:0};
     });
     let impulse,hall;
     function chain(key,dest){
@@ -689,7 +691,7 @@
         hall=ac.createConvolver();const wet=ac.createGain();hall.buffer=impulse;wet.gain.value=.37;
         hall.connect(wet);wet.connect(buses.guitar);
       }
-      if(!dest.hallSend){const send=ac.createGain();send.gain.value=dest.gain.value*.93;filter.connect(send);send.connect(hall);dest.hallSend=send;}else filter.connect(dest.hallSend);
+      if(!dest.hallSend){const send=ac.createGain();send.gain.value=(dest.mixLevel??dest.gain.value)*.93;filter.connect(send);send.connect(hall);dest.hallSend=send;}else filter.connect(dest.hallSend);
     }
     return input;
     }
@@ -850,6 +852,12 @@
       const len=project.beats*8,b=project.bars[Math.floor(i/len)],j=i%len;if(!b)return;
       if(strings&&project.enabled.guitar)states.forEach((state,l)=>{
         const a=part(b,l),c=atChord(a,j),sound=toneAt(project,b,l);
+        const mixGain=Number.isFinite(a.mixGain)?bound(a.mixGain,0,3):1;
+        if(state.mixGain!==mixGain){
+          state.mixGain=mixGain;state.gain.mixLevel=state.baseGain*mixGain;
+          state.gain.gain.setTargetAtTime(state.gain.mixLevel,t,.012);
+          if(state.gain.hallSend)state.gain.hallSend.gain.setTargetAtTime(state.gain.mixLevel*.93,t,.012);
+        }
         const sig=(c?.f?.join(',')||c?.name||'rest')+':'+sound;
         if(state.sig!==sig){
           const next=frets(c)?.f;
@@ -1357,6 +1365,7 @@
     else if(el.id==='audible')mutate(()=>current.tracks[lane].on=el.checked);
     else if(el.id==='level'||el.id==='pan')mutate(()=>current.tracks[lane][el.id]=bound(+v,el.id==='pan'?-100:0,100));
     else if(el.id==='barTone')mutate(()=>bar().tone=v);
+    else if(el.id==='barMixGain')mutate(()=>{const n=bound(Number(v)||0,0,300)/100;if(n===1)delete bar().mixGain;else bar().mixGain=n;});
     else if(el.id==='st-tone'){mutate(()=>{current.tracks[lane].tone=v;if(!lane)current.tone=v;});preview(atChord(bar(),picked));}
     else if(el.id==='st-soft-repeat'){mutate(()=>current.softRepeat=el.checked);}
     else if(el.id==='st-ring'){

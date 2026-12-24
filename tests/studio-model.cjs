@@ -198,3 +198,5 @@ console.log('PASS: lyric import, timing, serialization and published karaoke');
   assert.throws(()=>parseBassLine('33:A2:4',32));
   console.log('PASS: independent bass notes, duration, dynamics and legacy compatibility');
 }
+// Local mix gain preserves legacy defaults and individual track automation fields.
+{const p=newProject();p.bars[0].mixGain=2.4;p.tracks.push({...p.tracks[0]});p.bars[0].parts=[{...p.bars[0],mixGain:.75}];let q=sanitize(p);assert.equal(q.bars[0].mixGain,2.4);assert.equal(q.bars[0].parts[0].mixGain,.75);assert.equal(sanitize(q).bars[0].parts[0].mixGain,.75);p.bars[0].mixGain=1;assert.equal(sanitize(p).bars[0].mixGain,undefined);p.bars[0].mixGain=9;assert.equal(sanitize(p).bars[0].mixGain,3);console.log('PASS: per-bar guitar gain, lane isolation and default compatibility');}
